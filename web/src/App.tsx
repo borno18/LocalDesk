@@ -61,6 +61,8 @@ export default function App() {
   const [controlMode, setControlMode] = useState<ControlMode>('touch');
   const [showToolbar, setShowToolbar] = useState(false);
   const [showModifiers, setShowModifiers] = useState(true);
+  const [isAudioMuted, setIsAudioMuted] = useState(false);
+  const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
 
   const [stats, setStats] = useState<StatsState>({
     fps: '0',
@@ -73,6 +75,7 @@ export default function App() {
   const [logs, setLogs] = useState<string[]>([]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const dcRef = useRef<RTCDataChannel | null>(null);
@@ -132,6 +135,9 @@ export default function App() {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    if (audioRef.current) {
+      audioRef.current.srcObject = null;
+    }
     setIsConnected(false);
     setIsConnecting(false);
     setStats((s) => ({
@@ -152,16 +158,42 @@ export default function App() {
     const dc = pc.createDataChannel('input', { ordered: true });
     dcRef.current = dc;
 
-    dc.onopen = () => addLog('DataChannel active (touch/keyboard control enabled)');
+    dc.onopen = () => addLog('DataChannel active (touch, keyboard & clipboard sync enabled)');
     dc.onclose = () => addLog('DataChannel closed');
 
+    dc.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'clipboard.data') {
+          if (msg.text) {
+            navigator.clipboard?.writeText(msg.text).catch(() => {});
+            setClipboardNotice('Copied remote clipboard');
+            setTimeout(() => setClipboardNotice(null), 3000);
+            addLog(`Remote clipboard received: ${msg.text.length > 25 ? msg.text.substring(0, 25) + '...' : msg.text}`);
+          } else {
+            setClipboardNotice('Remote clipboard is empty');
+            setTimeout(() => setClipboardNotice(null), 3000);
+          }
+        }
+      } catch {}
+    };
+
     pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
 
     pc.ontrack = (event) => {
-      addLog('Video track received');
-      if (videoRef.current && event.streams[0]) {
-        videoRef.current.srcObject = event.streams[0];
-        videoRef.current.play().catch((err) => addLog(`Video play: ${err.message}`));
+      if (event.track.kind === 'video') {
+        addLog('Video track received');
+        if (videoRef.current && event.streams[0]) {
+          videoRef.current.srcObject = event.streams[0];
+          videoRef.current.play().catch((err) => addLog(`Video play: ${err.message}`));
+        }
+      } else if (event.track.kind === 'audio') {
+        addLog('Audio track received (Opus)');
+        if (audioRef.current && event.streams[0]) {
+          audioRef.current.srcObject = event.streams[0];
+          audioRef.current.play().catch((err) => addLog(`Audio play: ${err.message}`));
+        }
       }
     };
 
@@ -575,6 +607,37 @@ export default function App() {
     }, 30);
   };
 
+  const toggleAudioMute = () => {
+    setIsAudioMuted((prev) => {
+      const next = !prev;
+      if (audioRef.current) {
+        audioRef.current.muted = next;
+      }
+      return next;
+    });
+  };
+
+  const copyFromRemote = () => {
+    if (dcRef.current?.readyState === 'open') {
+      dcRef.current.send(JSON.stringify({ type: 'clipboard.get' }));
+      addLog('Requested remote clipboard...');
+    }
+  };
+
+  const sendClipboardToRemote = async () => {
+    try {
+      const text = await navigator.clipboard?.readText();
+      if (text && dcRef.current?.readyState === 'open') {
+        dcRef.current.send(JSON.stringify({ type: 'clipboard.set', text }));
+        setClipboardNotice('Sent clipboard to host');
+        setTimeout(() => setClipboardNotice(null), 2500);
+        addLog(`Sent ${text.length} chars to remote clipboard`);
+      }
+    } catch {
+      addLog('Could not read local clipboard (permission denied)');
+    }
+  };
+
   return (
     <div className="flex flex-col h-screen w-screen bg-slate-950 text-slate-100 font-sans select-none overflow-hidden touch-none">
       {/* Floating Header / Toolbar */}
@@ -582,7 +645,7 @@ export default function App() {
         <div className="flex items-center gap-2">
           <div className={`w-2.5 h-2.5 rounded-full ${isConnected ? 'bg-emerald-500' : isConnecting ? 'bg-amber-500 animate-pulse' : 'bg-slate-600'}`} />
           <span className="text-xs font-semibold tracking-wider uppercase text-slate-200">LocalDesk</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">M4 NVENC</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">M5 Audio & Sync</span>
         </div>
 
         {/* Stats */}
@@ -621,6 +684,19 @@ export default function App() {
                   ))}
                 </select>
               )}
+
+              {/* Audio Mute Toggle */}
+              <button
+                onClick={toggleAudioMute}
+                className={`px-2 py-1 text-[11px] font-medium rounded border transition ${
+                  isAudioMuted
+                    ? 'bg-rose-950/60 border-rose-800/80 text-rose-300 hover:bg-rose-900/60'
+                    : 'bg-slate-800 border-slate-700 text-emerald-400 hover:bg-slate-700'
+                }`}
+                title="Toggle Host Audio Stream"
+              >
+                {isAudioMuted ? '🔇 Muted' : '🔊 Audio'}
+              </button>
 
               <button
                 onClick={() => setControlMode((m) => (m === 'touch' ? 'trackpad' : 'touch'))}
@@ -671,6 +747,20 @@ export default function App() {
           muted
           className="w-full h-full object-contain pointer-events-none"
         />
+        <audio
+          ref={audioRef}
+          autoPlay
+          playsInline
+          muted={isAudioMuted}
+          className="hidden"
+        />
+
+        {/* Clipboard Notification Toast */}
+        {clipboardNotice && (
+          <div className="absolute top-4 px-3 py-1.5 rounded-full bg-blue-600/90 text-white text-xs shadow-lg backdrop-blur-xs animate-bounce z-40 pointer-events-none">
+            📋 {clipboardNotice}
+          </div>
+        )}
 
         {/* Pairing Screen when disconnected & not paired */}
         {!isConnected && !deviceToken && (
@@ -774,6 +864,23 @@ export default function App() {
             <button onClick={() => sendShortcut('ControlLeft', 'KeyV')} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-mono text-[11px]">Ctrl+V</button>
             <button onClick={() => sendShortcut('ControlLeft', 'KeyZ')} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-mono text-[11px]">Ctrl+Z</button>
             <button onClick={() => sendShortcut('ControlLeft', 'KeyA')} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-mono text-[11px]">Ctrl+A</button>
+          </div>
+
+          <div className="flex items-center gap-1 border-l border-slate-800 pl-2">
+            <button
+              onClick={sendClipboardToRemote}
+              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-sans text-[11px]"
+              title="Read iPad clipboard and paste onto Windows desktop"
+            >
+              📋 Paste to PC
+            </button>
+            <button
+              onClick={copyFromRemote}
+              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-sans text-[11px]"
+              title="Copy Windows clipboard to iPad"
+            >
+              📥 Copy from PC
+            </button>
           </div>
 
           <div className="flex items-center gap-2 pl-2">

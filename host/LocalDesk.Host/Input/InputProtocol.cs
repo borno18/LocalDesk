@@ -14,6 +14,7 @@ public class InputProtocol
     };
 
     private readonly InputService _inputService;
+    public event Action<string>? OnReplyMessage;
 
     public InputProtocol(InputService inputService)
     {
@@ -22,7 +23,7 @@ public class InputProtocol
 
     public void ProcessMessage(string json)
     {
-        if (string.IsNullOrWhiteSpace(json) || json.Length > 1024)
+        if (string.IsNullOrWhiteSpace(json) || json.Length > 65536)
             return;
 
         try
@@ -73,6 +74,27 @@ public class InputProtocol
                             _inputService.SendKey(code, state);
                         }
                     }
+                    break;
+
+                case "clipboard.set":
+                    if (root.TryGetProperty("text", out var textProp))
+                    {
+                        var text = textProp.GetString();
+                        if (text != null)
+                        {
+                            ClipboardService.SetText(text);
+                        }
+                    }
+                    break;
+
+                case "clipboard.get":
+                    var clipText = ClipboardService.GetText() ?? string.Empty;
+                    var replyJson = JsonSerializer.Serialize(new
+                    {
+                        type = "clipboard.data",
+                        text = clipText
+                    });
+                    OnReplyMessage?.Invoke(replyJson);
                     break;
             }
         }

@@ -46,12 +46,12 @@ Every agent (Antigravity, Codex, human) **must**:
 
 | Milestone | Focus | Status |
 |-----------|-------|--------|
-| M0 | Foundation and feasibility | In Progress |
-| M1 | Video streaming | Pending |
-| M2 | Remote input | Pending |
-| M3 | Daily-use client | Pending |
-| M4 | Performance | Pending |
-| M5 | Audio and convenience | Pending |
+| M0 | Foundation and feasibility | Complete |
+| M1 | Video streaming | Complete |
+| M2 | Remote input | Complete |
+| M3 | Daily-use client | Complete |
+| M4 | Performance | Complete |
+| M5 | Audio and convenience | Complete |
 | M6 | Security, packaging, reliability | Pending |
 
 ## Key Constraint

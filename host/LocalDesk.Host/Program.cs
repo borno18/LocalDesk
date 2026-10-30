@@ -8,6 +8,7 @@ using System.Text.Json;
 using LocalDesk.Host.Security;
 using LocalDesk.Host.Server;
 using LocalDesk.Host.Streaming;
+using LocalDesk.Host.Tray;
 
 namespace LocalDesk.Host;
 
@@ -161,17 +162,28 @@ public class Program
             return Results.Ok(new { status = "ok", displayIndex = req.DisplayIndex });
         });
 
+        app.MapPost("/api/settings/audio/mute", (WebRtcManager rtc, AudioMuteRequest req) =>
+        {
+            rtc.Audio.IsMuted = req.Muted;
+            return Results.Ok(new { status = "ok", muted = rtc.Audio.IsMuted });
+        });
+
         // Health check endpoint
         app.MapGet("/health", (PairingService pService, SessionManager sManager) => Results.Json(new
         {
             status = "ok",
             version = "0.1.0",
-            milestone = "M4",
+            milestone = "M5",
             lanIp = lanIp,
             activeSessions = sManager.ActiveSessionCount,
             approvedDevices = pService.ApprovedDeviceCount,
             uptime = Environment.TickCount64 / 1000
         }));
+
+        // Start system tray application
+        var rtcService = app.Services.GetRequiredService<WebRtcManager>();
+        var trayApp = new TrayApplication(pairingService, sessionManager, rtcService, lanIp, port);
+        trayApp.Start();
 
         Console.WriteLine("  [Server] Starting...");
         Console.WriteLine($"  [Server] Open https://{lanIp}:{port} in a browser");
@@ -186,6 +198,7 @@ public class Program
 
 public record ProfileRequest(string Profile);
 public record DisplayRequest(int DisplayIndex);
+public record AudioMuteRequest(bool Muted);
 
 /// <summary>
 /// Utility for finding LAN IP addresses.

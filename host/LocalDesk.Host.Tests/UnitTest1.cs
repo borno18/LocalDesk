@@ -172,4 +172,72 @@ public class HostIntegrationTests
         _output.WriteLine($"NVENC 1080p Steady-State Frame Encode: {avg:F2} ms (60 FPS budget = 16.6 ms)");
         Assert.True(avg < 16.6, $"Average frame encode time ({avg:F2} ms) exceeds 60 FPS budget");
     }
+
+    [Fact]
+    public void TestOpusEncoding()
+    {
+        using var encoder = new Concentus.Structs.OpusEncoder(48000, 2, Concentus.Enums.OpusApplication.OPUS_APPLICATION_AUDIO);
+        encoder.Bitrate = 96000;
+
+        short[] pcm = new short[960 * 2];
+        byte[] opusPacket = new byte[1275];
+        int encodedBytes = encoder.Encode(pcm, 0, 960, opusPacket, 0, opusPacket.Length);
+
+        _output.WriteLine($"Concentus Opus encoded {pcm.Length} PCM samples into {encodedBytes} bytes");
+        Assert.True(encodedBytes > 0);
+
+        using var pc = new SIPSorcery.Net.RTCPeerConnection();
+        var audioFormat = new AudioFormat(AudioCodecsEnum.OPUS, 111, 48000, 2, "minptime=10;useinbandfec=1");
+        var audioTrack = new SIPSorcery.Net.MediaStreamTrack(new List<AudioFormat> { audioFormat }, SIPSorcery.Net.MediaStreamStatusEnum.SendOnly);
+        pc.addTrack(audioTrack);
+        pc.SendAudio(960, opusPacket[..encodedBytes]);
+    }
+
+    [Fact]
+    public void TestClipboardNativeService()
+    {
+        string testText = $"LocalDesk-Test-{Guid.NewGuid():N}";
+        bool setOk = ClipboardService.SetText(testText);
+        Assert.True(setOk, "Setting native clipboard text should succeed");
+
+        string? retrieved = ClipboardService.GetText();
+        _output.WriteLine($"Clipboard retrieved: {retrieved}");
+        Assert.Equal(testText, retrieved);
+    }
+
+    [Fact]
+    public void TestClipboardProtocolMessage()
+    {
+        var inputService = new InputService();
+        var protocol = new InputProtocol(inputService);
+
+        string? replyReceived = null;
+        protocol.OnReplyMessage += (reply) => replyReceived = reply;
+
+        // Test clipboard.set
+        string expectedText = "Host-DataChannel-Clipboard-Test";
+        protocol.ProcessMessage($"{{\"type\":\"clipboard.set\",\"text\":\"{expectedText}\"}}");
+
+        Assert.Equal(expectedText, ClipboardService.GetText());
+
+        // Test clipboard.get
+        protocol.ProcessMessage("{\"type\":\"clipboard.get\"}");
+        Assert.NotNull(replyReceived);
+        Assert.Contains("clipboard.data", replyReceived);
+        Assert.Contains(expectedText, replyReceived);
+    }
+
+    [Fact]
+    public void TestAudioServiceLifecycle()
+    {
+        using var audioService = new AudioService();
+        Assert.False(audioService.IsMuted);
+
+        audioService.IsMuted = true;
+        Assert.True(audioService.IsMuted);
+
+        audioService.Start();
+        // audioService should not throw even if audio device is unavailable
+        audioService.Stop();
+    }
 }

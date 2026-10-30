@@ -21,8 +21,10 @@ public class WebRtcManager : IDisposable
 
     private readonly InputService _inputService = new();
     private readonly InputProtocol _inputProtocol;
+    private readonly AudioService _audioService = new();
 
     private readonly ConcurrentDictionary<string, RTCPeerConnection> _sessions = new();
+    private readonly ConcurrentDictionary<string, RTCDataChannel> _dataChannels = new();
     private readonly CancellationTokenSource _cts = new();
     private Task? _streamingTask;
     private int _frameCount;
@@ -81,6 +83,8 @@ public class WebRtcManager : IDisposable
     public WebRtcManager()
     {
         _inputProtocol = new InputProtocol(_inputService);
+        _inputProtocol.OnReplyMessage += BroadcastDataChannelReply;
+        _audioService.OnAudioPacket += BroadcastAudioPacket;
 
         // Set primary display dimensions if available
         var displays = DisplayManager.GetDisplays();
@@ -89,6 +93,34 @@ public class WebRtcManager : IDisposable
         {
             _inputService.ScreenWidth = primary.Width;
             _inputService.ScreenHeight = primary.Height;
+        }
+    }
+
+    public AudioService Audio => _audioService;
+
+    private void BroadcastAudioPacket(byte[] packet)
+    {
+        foreach (var (_, pc) in _sessions)
+        {
+            if (pc.connectionState == RTCPeerConnectionState.connected)
+            {
+                pc.SendAudio(960, packet);
+            }
+        }
+    }
+
+    private void BroadcastDataChannelReply(string message)
+    {
+        foreach (var (_, dc) in _dataChannels)
+        {
+            try
+            {
+                if (dc.readyState == RTCDataChannelState.open)
+                {
+                    dc.send(message);
+                }
+            }
+            catch { }
         }
     }
 
@@ -167,6 +199,7 @@ public class WebRtcManager : IDisposable
     /// </summary>
     public void RemoveSession(string clientId)
     {
+        _dataChannels.TryRemove(clientId, out _);
         if (_sessions.TryRemove(clientId, out var pc))
         {
             pc.close();
@@ -197,10 +230,27 @@ public class WebRtcManager : IDisposable
 
         pc.addTrack(videoTrack);
 
+        // Add Opus audio track for system audio streaming
+        var audioFormat = new AudioFormat(
+            AudioCodecsEnum.OPUS,
+            111,
+            48000,
+            2,
+            "minptime=10;useinbandfec=1");
+
+        var audioTrack = new MediaStreamTrack(
+            new List<AudioFormat> { audioFormat },
+            MediaStreamStatusEnum.SendOnly);
+
+        pc.addTrack(audioTrack);
+
         // DataChannel for low-latency remote control input
         pc.ondatachannel += (dc) =>
         {
             Console.WriteLine($"  [DataChannel] Client {clientId}: DataChannel opened ('{dc.label}')");
+            _dataChannels[clientId] = dc;
+
+            dc.onclose += () => _dataChannels.TryRemove(clientId, out _);
 
             dc.onmessage += (dataChannel, protocol, data) =>
             {
@@ -251,6 +301,8 @@ public class WebRtcManager : IDisposable
     /// </summary>
     private void EnsureStreamingRunning()
     {
+        _audioService.Start();
+
         if (_streamingTask != null && !_streamingTask.IsCompleted)
             return;
 
@@ -443,11 +495,13 @@ public class WebRtcManager : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
+        _audioService.Dispose();
         foreach (var (_, pc) in _sessions)
         {
             pc.close();
         }
         _sessions.Clear();
+        _dataChannels.Clear();
         _cts.Dispose();
     }
 }

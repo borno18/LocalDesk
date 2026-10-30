@@ -95,3 +95,35 @@ WebRTC, and Win32 API access.
 - Direct `SendVideo` API accepts pre-encoded H.264 NAL units.
 - Works natively on .NET 10 without external WebRTC server dependencies.
 
+
+---
+
+## ADR-006: WASAPI Loopback and Concentus Opus for System Audio
+
+**Date**: 2026-10-31
+**Status**: Accepted
+
+**Context**: Need low-latency Windows system audio streaming to Safari via WebRTC Opus audio track.
+
+**Decision**: Use `NAudio.Wasapi` (v3.3.0) `WasapiLoopbackCapture` to capture audio playing on the default render device, encode into 20ms Opus frames using `Concentus` (v2.2.2 pure C# Opus), and packetize via SIPSorcery `SendAudio`.
+
+**Rationale**:
+- WASAPI Loopback is the official low-latency Windows audio capture API without requiring virtual audio cables.
+- Concentus is a pure C# Opus implementation (RFC 6716) with zero native dependency issues, guaranteeing reliable execution across Windows environments.
+- 20ms frames at 48 kHz stereo (960 samples per channel) align with WebRTC Opus specifications and Safari's Opus decoder.
+
+---
+
+## ADR-007: Win32 API for Text Clipboard Synchronization
+
+**Date**: 2026-10-31
+**Status**: Accepted
+
+**Context**: Need bi-directional clipboard synchronization between iPad Safari and Windows host.
+
+**Decision**: Implement native P/Invoke calls (`OpenClipboard`, `GetClipboardData(CF_UNICODETEXT)`, `SetClipboardData`) wrapped in `Input/ClipboardService.cs`, transported via WebRTC DataChannel messages (`clipboard.get`, `clipboard.set`, `clipboard.data`).
+
+**Rationale**:
+- Native Win32 Clipboard APIs avoid WPF/WinForms STA threading restrictions.
+- Operates reliably within background service threads.
+- Direct JSON transport on the established WebRTC DataChannel provides sub-10ms clipboard sync without auxiliary HTTP requests.
