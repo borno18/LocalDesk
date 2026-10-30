@@ -148,12 +148,25 @@ public class Program
             devices = pService.ApprovedDeviceCount
         }));
 
+        // Dynamic performance and display controls
+        app.MapPost("/api/settings/profile", (WebRtcManager rtc, ProfileRequest req) =>
+        {
+            rtc.SetProfile(req.Profile);
+            return Results.Ok(new { status = "ok", profile = req.Profile });
+        });
+
+        app.MapPost("/api/settings/display", (WebRtcManager rtc, DisplayRequest req) =>
+        {
+            rtc.SwitchDisplay(req.DisplayIndex);
+            return Results.Ok(new { status = "ok", displayIndex = req.DisplayIndex });
+        });
+
         // Health check endpoint
         app.MapGet("/health", (PairingService pService, SessionManager sManager) => Results.Json(new
         {
             status = "ok",
             version = "0.1.0",
-            milestone = "M3",
+            milestone = "M4",
             lanIp = lanIp,
             activeSessions = sManager.ActiveSessionCount,
             approvedDevices = pService.ApprovedDeviceCount,
@@ -170,6 +183,9 @@ public class Program
         await app.RunAsync();
     }
 }
+
+public record ProfileRequest(string Profile);
+public record DisplayRequest(int DisplayIndex);
 
 /// <summary>
 /// Utility for finding LAN IP addresses.

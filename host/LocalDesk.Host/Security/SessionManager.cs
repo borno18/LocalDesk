@@ -45,3 +45,4 @@ public class SessionManager
 
     public int ActiveSessionCount => _activeSessions.Count;
 }
+

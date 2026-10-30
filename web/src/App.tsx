@@ -13,6 +13,45 @@ type ControlMode = 'touch' | 'trackpad';
 
 export default function App() {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => localStorage.getItem('localdesk_token'));
+  const [quality, setQuality] = useState('balanced');
+  const [displays, setDisplays] = useState<Array<{ index: number; name: string; width: number; height: number; isPrimary: boolean }>>([]);
+  const [selectedDisplay, setSelectedDisplay] = useState(0);
+
+  // Fetch available displays from host
+  useEffect(() => {
+    fetch('/api/displays')
+      .then((r) => r.json())
+      .then((d) => setDisplays(d))
+      .catch(() => {});
+  }, []);
+
+  const changeQuality = async (newQuality: string) => {
+    setQuality(newQuality);
+    try {
+      await fetch('/api/settings/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile: newQuality }),
+      });
+      addLog(`Quality profile switched to: ${newQuality}`);
+    } catch (err) {
+      addLog(`Failed to change profile: ${err}`);
+    }
+  };
+
+  const changeDisplay = async (index: number) => {
+    setSelectedDisplay(index);
+    try {
+      await fetch('/api/settings/display', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayIndex: index }),
+      });
+      addLog(`Display switched to index: ${index}`);
+    } catch (err) {
+      addLog(`Failed to switch display: ${err}`);
+    }
+  };
   const [pairingCode, setPairingCode] = useState('');
   const [deviceName, setDeviceName] = useState(() => localStorage.getItem('localdesk_device_name') || 'iPad Air');
   const [pairingError, setPairingError] = useState<string | null>(null);
@@ -543,25 +582,53 @@ export default function App() {
         <div className="flex items-center gap-2">
           <div className={`w-2.5 h-2.5 rounded-full ${isConnected ? 'bg-emerald-500' : isConnecting ? 'bg-amber-500 animate-pulse' : 'bg-slate-600'}`} />
           <span className="text-xs font-semibold tracking-wider uppercase text-slate-200">LocalDesk</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">M3 PWA</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">M4 NVENC</span>
         </div>
 
         {/* Stats */}
         <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
           <span className="hidden sm:inline">State: <strong className={stats.connectionState === 'connected' ? 'text-emerald-400' : 'text-amber-400'}>{stats.connectionState}</strong></span>
-          <span>FPS: <strong className="text-slate-200">{stats.fps}</strong></span>
+          <span>FPS: <strong className="text-emerald-400 font-bold">{stats.fps}</strong></span>
           <span className="hidden md:inline">Bitrate: <strong className="text-slate-200">{stats.bitrate}</strong></span>
           <span className="hidden lg:inline">Res: <strong className="text-slate-200">{stats.resolution}</strong></span>
         </div>
 
         <div className="flex items-center gap-1.5">
           {isConnected && (
-            <button
-              onClick={() => setControlMode((m) => (m === 'touch' ? 'trackpad' : 'touch'))}
-              className="px-2 py-1 text-[11px] font-medium rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
-            >
-              {controlMode === 'touch' ? '👆 Touch' : '🖱️ Trackpad'}
-            </button>
+            <>
+              {/* Quality Preset Selector */}
+              <select
+                value={quality}
+                onChange={(e) => changeQuality(e.target.value)}
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] rounded px-1.5 py-1 focus:outline-hidden"
+              >
+                <option value="smooth">⚡ Smooth (720p60)</option>
+                <option value="balanced">⚖️ Balanced (1080p60)</option>
+                <option value="quality">✨ Quality (1440p30)</option>
+              </select>
+
+              {/* Display Selector */}
+              {displays.length > 1 && (
+                <select
+                  value={selectedDisplay}
+                  onChange={(e) => changeDisplay(Number(e.target.value))}
+                  className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] rounded px-1.5 py-1 focus:outline-hidden"
+                >
+                  {displays.map((d) => (
+                    <option key={d.index} value={d.index}>
+                      🖥️ {d.name} ({d.width}×{d.height})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                onClick={() => setControlMode((m) => (m === 'touch' ? 'trackpad' : 'touch'))}
+                className="px-2 py-1 text-[11px] font-medium rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
+              >
+                {controlMode === 'touch' ? '👆 Touch' : '🖱️ Trackpad'}
+              </button>
+            </>
           )}
 
           {isConnected ? (

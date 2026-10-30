@@ -110,3 +110,4 @@ public class PairingService
 
     public int ApprovedDeviceCount => _approvedTokens.Count;
 }
+

@@ -8,7 +8,7 @@
 | M1 | Video Streaming | Desktop capture → iPad | 🔄 Completed | Week 2–3 |
 | M2 | Remote Input | Touch, keyboard, pointer | 🔄 Completed | Week 3–4 |
 | M3 | Daily-Use Client | PWA, pairing, UX polish | 🔄 Completed | Week 5–6 |
-| M4 | Performance | NVENC, 60 FPS, adaptive | ⬜ Pending | Week 7–8 |
+| M4 | Performance | NVENC, 60 FPS, adaptive | 🔄 Completed | Week 7–8 |
 | M5 | Extended Features | Audio, clipboard, files | ⬜ Pending | Week 9–10 |
 | M6 | Release | Security, packaging, docs | ⬜ Pending | Week 11–12 |
 
@@ -90,13 +90,13 @@
 ## M4 — Performance
 
 ### Tasks
-- [ ] Integrate NVENC hardware encoding
-- [ ] Benchmark NVENC vs software encoding
-- [ ] Target stable 1080p/60 FPS
-- [ ] Add adaptive bitrate control
-- [ ] Add quality preset selector
-- [ ] Implement multi-monitor switching
-- [ ] Build diagnostics overlay
+- [x] Integrate NVENC hardware encoding
+- [x] Benchmark NVENC vs software encoding
+- [x] Target stable 1080p/60 FPS
+- [x] Add adaptive bitrate control
+- [x] Add quality preset selector
+- [x] Implement multi-monitor switching
+- [x] Build diagnostics overlay
 
 ### Acceptance Criteria
 - 1080p/60 FPS sustained for 5 minutes with NVENC

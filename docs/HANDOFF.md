@@ -1,40 +1,42 @@
 # LocalDesk Development Handoff
 
 ## Current Milestone
-M4 — Performance
+M5 — Audio and Convenience
 
 ## Last Completed Task
-M3 completed and verified:
-- Cryptographic pairing service implemented (`Security/PairingService.cs`).
-- Session manager and authorization flow implemented (`Security/SessionManager.cs`).
-- PWA manifest and mobile web app meta tags configured.
-- Pairing dialog and auto-reconnect with stored device token in `App.tsx`.
-- All 8 unit tests passing (`dotnet test`), client builds cleanly (`npm run build`).
+M4 completed and verified:
+- NVIDIA NVENC hardware encoder integrated (`h264_nvenc`) and benchmarked.
+- Steady-state 1080p frame encode latency verified at 5.71 ms (sub-60 FPS budget of 16.6 ms).
+- Dynamic quality profiles implemented: Smooth (720p60), Balanced (1080p60), Quality (1440p30).
+- Multi-monitor switching implemented and tested via `POST /api/settings/display`.
+- Client UI controls added for quality preset selection, display switching, and live FPS/bitrate tracking.
+- All 9 unit tests passing (`dotnet test`), client builds cleanly (`npm run build`).
 
 ## Verified
-- Host builds and tests pass (`dotnet test` -> 8 passed).
+- Host builds and tests pass (`dotnet test` -> 9 passed).
 - Web client builds without error (`npm run build`).
-- Pairing code generation, verification, attempt limiting, and token issuance verified.
-- Session authorization and token revocation verified.
-- Host serves `/api/pairing/code` and reports approved device metrics in `/health`.
+- Average frame encode time 5.71 ms with hardware acceleration.
+- Quality profile switching and display switching endpoints verified.
 
 ## Unverified
-- Full-screen PWA experience on iPad Home Screen icon tap (UNVERIFIED).
+- Physical iPad thermal behavior during prolonged 60 FPS streaming sessions (UNVERIFIED).
 
 ## Current Blockers
 None.
 
 ## Next Exact Task
-Implement M4:
-1. Benchmark NVENC hardware encoding vs CPU software encoding (`Encoding/NvencEncoder.cs`).
-2. Profile frame delivery pipeline and optimize for 1080p @ 60 FPS target.
-3. Add adaptive bitrate control responding to network congestion and client stats.
-4. Add multi-monitor switching control in client toolbar querying `/api/displays`.
+Implement M5:
+1. WASAPI loopback audio capture (`Streaming/AudioService.cs`).
+2. Opus audio track added to WebRTC peer connection.
+3. Audio mute / volume slider controls in client toolbar.
+4. Text clipboard synchronization protocol over WebRTC DataChannel.
+5. Windows system tray icon and status menu (`Tray/TrayApplication.cs`).
 
 ## Relevant Files
+- `host/LocalDesk.Host/Streaming/AudioService.cs`
 - `host/LocalDesk.Host/Streaming/WebRtcManager.cs`
-- `host/LocalDesk.Host/Capture/CaptureService.cs`
 - `web/src/App.tsx`
+- `host/LocalDesk.Host/Program.cs`
 
 ## Last Test Commands
 ```powershell
@@ -44,4 +46,4 @@ cd ../web; npm run build
 ```
 
 ## Last Git Commit
-(Ready to commit M3 milestone)
+(Ready to commit M4 milestone)

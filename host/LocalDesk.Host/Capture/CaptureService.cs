@@ -14,9 +14,10 @@ public record CapturedFrame(int Width, int Height, byte[] BgraPixels);
 /// </summary>
 public class CaptureService : IDisposable
 {
-    private readonly int _targetFps;
-    private readonly int _targetWidth;
-    private readonly int _targetHeight;
+    private int _targetFps;
+    private int _targetWidth;
+    private int _targetHeight;
+    private int _outputIndex = 0;
 
     private ID3D11Device? _device;
     private ID3D11DeviceContext? _context;
@@ -31,12 +32,28 @@ public class CaptureService : IDisposable
     public event Action<CapturedFrame>? FrameCaptured;
     public bool IsCapturingActive => _duplication != null;
     public string StatusMessage { get; private set; } = "Not initialized";
+    public int TargetFps => _targetFps;
+    public int TargetWidth => _targetWidth;
+    public int TargetHeight => _targetHeight;
 
-    public CaptureService(int targetWidth = 1920, int targetHeight = 1080, int targetFps = 30)
+    public CaptureService(int targetWidth = 1920, int targetHeight = 1080, int targetFps = 60)
     {
         _targetWidth = targetWidth;
         _targetHeight = targetHeight;
         _targetFps = targetFps;
+    }
+
+    public void SetProfile(int width, int height, int fps)
+    {
+        _targetWidth = width;
+        _targetHeight = height;
+        _targetFps = fps;
+    }
+
+    public void SwitchDisplay(int outputIndex)
+    {
+        _outputIndex = outputIndex;
+        Initialize(_outputIndex);
     }
 
     /// <summary>
@@ -44,6 +61,7 @@ public class CaptureService : IDisposable
     /// </summary>
     public bool Initialize(int outputIndex = 0)
     {
+        _outputIndex = outputIndex;
         CleanupDxgi();
 
         try
@@ -150,7 +168,7 @@ public class CaptureService : IDisposable
             if ((DateTime.UtcNow - _lastRetryTime).TotalSeconds >= 2.0)
             {
                 _lastRetryTime = DateTime.UtcNow;
-                Initialize();
+                Initialize(_outputIndex);
             }
 
             return false;

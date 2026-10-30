@@ -27,6 +27,57 @@ public class WebRtcManager : IDisposable
     private Task? _streamingTask;
     private int _frameCount;
 
+    private int _targetWidth = 1920;
+    private int _targetHeight = 1080;
+    private int _targetFps = 60;
+    private int _targetBitrate = 8000;
+    private int _displayIndex = 0;
+    private CaptureService? _activeCapture;
+
+    public void SetProfile(string profile)
+    {
+        switch (profile.ToLowerInvariant())
+        {
+            case "smooth":
+                _targetWidth = 1280;
+                _targetHeight = 720;
+                _targetFps = 60;
+                _targetBitrate = 4000;
+                break;
+            case "quality":
+                _targetWidth = 2560;
+                _targetHeight = 1440;
+                _targetFps = 30;
+                _targetBitrate = 14000;
+                break;
+            case "balanced":
+            default:
+                _targetWidth = 1920;
+                _targetHeight = 1080;
+                _targetFps = 60;
+                _targetBitrate = 8000;
+                break;
+        }
+
+        _activeCapture?.SetProfile(_targetWidth, _targetHeight, _targetFps);
+        Console.WriteLine($"  [Video] Quality profile changed to '{profile}': {_targetWidth}x{_targetHeight} @ {_targetFps} FPS ({_targetBitrate} kbps)");
+    }
+
+    public void SwitchDisplay(int displayIndex)
+    {
+        _displayIndex = displayIndex;
+        _activeCapture?.SwitchDisplay(displayIndex);
+
+        var displays = DisplayManager.GetDisplays();
+        var selected = displays.FirstOrDefault(d => d.Index == displayIndex);
+        if (selected != null)
+        {
+            _inputService.ScreenWidth = selected.Width;
+            _inputService.ScreenHeight = selected.Height;
+            Console.WriteLine($"  [Video] Switched to display {displayIndex}: {selected.Name} ({selected.Width}x{selected.Height})");
+        }
+    }
+
     public WebRtcManager()
     {
         _inputProtocol = new InputProtocol(_inputService);
@@ -212,30 +263,40 @@ public class WebRtcManager : IDisposable
     /// </summary>
     private async Task StreamingLoop(CancellationToken ct)
     {
-        Console.WriteLine("  [Video] Live streaming pipeline started (1080p @ 30 FPS)");
+        Console.WriteLine($"  [Video] Live streaming pipeline started ({_targetWidth}x{_targetHeight} @ {_targetFps} FPS)");
 
         EnsureFFmpeg();
         using var encoder = new FFmpegVideoEncoder();
-        using var captureService = new CaptureService(1920, 1080, 30);
+        try
+        {
+            encoder.SetCodec("h264_nvenc");
+            Console.WriteLine("  [Video] NVIDIA NVENC hardware encoder enabled");
+        }
+        catch
+        {
+            Console.WriteLine("  [Video] Software H.264 encoder enabled (fallback)");
+        }
 
-        captureService.Initialize();
+        using var captureService = new CaptureService(_targetWidth, _targetHeight, _targetFps);
+        _activeCapture = captureService;
+
+        captureService.Initialize(_displayIndex);
         Console.WriteLine($"  [Video] Capture service state: {captureService.StatusMessage}");
 
-        const int width = 1920;
-        const int height = 1080;
-        const int targetFps = 30;
-        var frameDuration = TimeSpan.FromMilliseconds(1000.0 / targetFps);
         uint rtpTimestamp = 0;
-        const uint rtpIncrement = 90000 / 30; // 90kHz clock / 30fps = 3000
-
         byte[]? lastGoodPixels = null;
 
         while (!ct.IsCancellationRequested)
         {
             var frameStart = DateTime.UtcNow;
+            int width = _targetWidth;
+            int height = _targetHeight;
+            int fps = _targetFps;
+            uint rtpIncrement = (uint)(90000 / fps);
+            var frameDuration = TimeSpan.FromMilliseconds(1000.0 / fps);
 
             // Periodic keyframe for fast connection sync
-            if (_frameCount % (targetFps * 2) == 0)
+            if (_frameCount % (fps * 2) == 0)
             {
                 encoder.ForceKeyFrame();
             }
@@ -250,12 +311,10 @@ public class WebRtcManager : IDisposable
             }
             else if (lastGoodPixels != null)
             {
-                // Screen unchanged or locked: re-send last frame
                 currentFramePixels = lastGoodPixels;
             }
             else
             {
-                // Generating standby pattern until desktop is captured
                 currentFramePixels = GenerateTestPattern(width, height, _frameCount);
             }
 
@@ -295,13 +354,14 @@ public class WebRtcManager : IDisposable
                 await Task.Delay(sleepTime, ct).ConfigureAwait(false);
             }
 
-            if (_frameCount % (targetFps * 5) == 0)
+            if (_frameCount % (fps * 5) == 0)
             {
-                Console.WriteLine($"  [Video] Frames: {_frameCount}, Capture: {captureService.StatusMessage}, " +
+                Console.WriteLine($"  [Video] Frames: {_frameCount}, FPS: {fps}, Capture: {captureService.StatusMessage}, " +
                     $"Peers: {_sessions.Count(kv => kv.Value.connectionState == RTCPeerConnectionState.connected)}");
             }
         }
 
+        _activeCapture = null;
         Console.WriteLine("  [Video] Streaming loop stopped");
     }
 
