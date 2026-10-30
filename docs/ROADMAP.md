@@ -1,0 +1,142 @@
+# LocalDesk — Development Roadmap
+
+## Milestone Overview
+
+| # | Milestone | Focus | Status | Target |
+|---|-----------|-------|--------|--------|
+| M0 | Foundation | Repo, tooling, WebRTC feasibility | 🔄 In Progress | Week 1 |
+| M1 | Video Streaming | Desktop capture → iPad | ⬜ Pending | Week 2–3 |
+| M2 | Remote Input | Touch, keyboard, pointer | ⬜ Pending | Week 3–4 |
+| M3 | Daily-Use Client | PWA, pairing, UX polish | ⬜ Pending | Week 5–6 |
+| M4 | Performance | NVENC, 60 FPS, adaptive | ⬜ Pending | Week 7–8 |
+| M5 | Extended Features | Audio, clipboard, files | ⬜ Pending | Week 9–10 |
+| M6 | Release | Security, packaging, docs | ⬜ Pending | Week 11–12 |
+
+---
+
+## M0 — Foundation and Feasibility
+
+### Tasks
+- [x] Initialize repository and documentation
+- [ ] Verify WebRTC library and Safari H.264 interoperability
+- [ ] Set up local HTTPS with trusted certificate
+- [ ] Create .NET host project with Kestrel
+- [ ] Create React/Vite frontend project
+- [ ] Stream test-pattern video to desktop browser via WebRTC
+- [ ] Verify test-pattern stream in iPad Safari
+
+### Acceptance Criteria
+- .NET host serves HTTPS and negotiates WebRTC with a browser
+- Browser displays a test-pattern video stream
+- WebSocket signaling exchanges SDP and ICE candidates
+- iPad Safari can connect and display the test pattern
+
+---
+
+## M1 — Screen Streaming
+
+### Tasks
+- [ ] Implement DXGI Desktop Duplication capture
+- [ ] Integrate H.264 encoder (software first)
+- [ ] Feed encoded frames into WebRTC video track
+- [ ] Verify desktop stream in desktop browser
+- [ ] Verify desktop stream in iPad Safari
+- [ ] Reach stable 1080p/30 FPS
+
+### Acceptance Criteria
+- Live Windows desktop visible on iPad at 1080p/30 FPS
+- No growing frame delay over 60-second test
+- Recovery after display resolution change
+
+---
+
+## M2 — Remote Input
+
+### Tasks
+- [ ] Implement WebRTC DataChannel on host and client
+- [ ] Define and validate input message protocol
+- [ ] Implement touch → pointer mapping (direct mode)
+- [ ] Implement trackpad mode
+- [ ] Implement keyboard input
+- [ ] Add modifier key toolbar
+- [ ] Validate coordinate mapping accuracy
+
+### Acceptance Criteria
+- Click, drag, scroll work accurately on iPad
+- Keyboard typing works in Notepad
+- Ctrl+C/Ctrl+V work through modifier toolbar
+- No stuck keys or buttons after disconnect
+
+---
+
+## M3 — Daily-Use Client
+
+### Tasks
+- [ ] Build connection/pairing screen
+- [ ] Implement secure pairing flow
+- [ ] Add session management and device approval
+- [ ] Build floating toolbar
+- [ ] Add reconnection handling
+- [ ] PWA manifest and service worker
+- [ ] Dark theme polish
+
+### Acceptance Criteria
+- End-to-end flow: launch host → open URL → pair → use desktop
+- Auto-reconnect within 10 seconds of brief network interruption
+- PWA installable on iPad
+
+---
+
+## M4 — Performance
+
+### Tasks
+- [ ] Integrate NVENC hardware encoding
+- [ ] Benchmark NVENC vs software encoding
+- [ ] Target stable 1080p/60 FPS
+- [ ] Add adaptive bitrate control
+- [ ] Add quality preset selector
+- [ ] Implement multi-monitor switching
+- [ ] Build diagnostics overlay
+
+### Acceptance Criteria
+- 1080p/60 FPS sustained for 5 minutes with NVENC
+- CPU usage under 15% during streaming
+- Adaptive quality responds to network congestion
+
+---
+
+## M5 — Extended Features
+
+### Tasks
+- [ ] WASAPI loopback audio capture
+- [ ] Opus audio via WebRTC
+- [ ] Audio mute/volume controls
+- [ ] Text clipboard synchronization
+- [ ] File upload/download
+- [ ] Quality presets persistence
+- [ ] User documentation
+
+### Acceptance Criteria
+- System audio audible on iPad with <200 ms sync
+- Clipboard text copies between host and iPad
+- File transfer works for files under 100 MB
+
+---
+
+## M6 — Reliability and Release
+
+### Tasks
+- [ ] Threat-model review
+- [ ] Device revocation testing
+- [ ] Windows installer (MSI or MSIX)
+- [ ] Firewall configuration automation
+- [ ] Automated test suite
+- [ ] Edge-case testing documentation
+- [ ] Recovery scenario documentation
+
+### Acceptance Criteria
+- Pairing revocation immediately disconnects client
+- Installer sets up certificate, firewall rules
+- All documented test scenarios pass
+- Security review completed
+

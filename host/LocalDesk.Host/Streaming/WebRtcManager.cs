@@ -1,0 +1,337 @@
+using System.Collections.Concurrent;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using SIPSorcery.Net;
+using SIPSorceryMedia.Abstractions;
+using SIPSorceryMedia.FFmpeg;
+
+namespace LocalDesk.Host.Streaming;
+
+/// <summary>
+/// Manages WebRTC peer connections and video streaming.
+/// For M0, generates an H.264 test-pattern video source.
+/// </summary>
+public class WebRtcManager : IDisposable
+{
+    private static bool _ffmpegInitialized;
+    private static readonly object _initLock = new();
+
+    private readonly ConcurrentDictionary<string, RTCPeerConnection> _sessions = new();
+    private readonly CancellationTokenSource _cts = new();
+    private Task? _testPatternTask;
+    private int _frameCount;
+
+    public static void EnsureFFmpeg()
+    {
+        if (_ffmpegInitialized) return;
+        lock (_initLock)
+        {
+            if (_ffmpegInitialized) return;
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var ffmpegDir = Path.Combine(localAppData, "Microsoft", "WinGet", "Packages");
+            if (Directory.Exists(ffmpegDir))
+            {
+                var binDirs = Directory.GetDirectories(ffmpegDir, "bin", SearchOption.AllDirectories)
+                    .Where(d => File.Exists(Path.Combine(d, "avcodec-62.dll")))
+                    .ToList();
+                if (binDirs.Count > 0)
+                {
+                    FFmpegInit.Initialise(FfmpegLogLevelEnum.AV_LOG_WARNING, binDirs[0]);
+                    _ffmpegInitialized = true;
+                    return;
+                }
+            }
+            FFmpegInit.Initialise(FfmpegLogLevelEnum.AV_LOG_WARNING, null);
+            _ffmpegInitialized = true;
+        }
+    }
+
+    /// <summary>
+    /// Handle an incoming SDP offer and return an SDP answer.
+    /// </summary>
+    public async Task<string?> HandleOffer(string clientId, string offerSdp)
+    {
+        // Clean up any existing session for this client
+        RemoveSession(clientId);
+
+        var pc = CreatePeerConnection(clientId);
+
+        var offerInit = new RTCSessionDescriptionInit
+        {
+            type = RTCSdpType.offer,
+            sdp = offerSdp
+        };
+
+        var setResult = pc.setRemoteDescription(offerInit);
+        if (setResult != SetDescriptionResultEnum.OK)
+        {
+            Console.WriteLine($"  [WebRTC] Failed to set remote description: {setResult}");
+            pc.close();
+            return null;
+        }
+
+        var answer = pc.createAnswer();
+        await pc.setLocalDescription(answer);
+
+        _sessions[clientId] = pc;
+
+        return answer.sdp;
+    }
+
+    /// <summary>
+    /// Add a remote ICE candidate for a session.
+    /// </summary>
+    public void AddIceCandidate(string clientId, string candidateStr)
+    {
+        if (!_sessions.TryGetValue(clientId, out var pc))
+            return;
+
+        // Parse candidate into RTCIceCandidateInit
+        var candidate = new RTCIceCandidateInit { candidate = candidateStr };
+        pc.addIceCandidate(candidate);
+    }
+
+    /// <summary>
+    /// Remove and clean up a session.
+    /// </summary>
+    public void RemoveSession(string clientId)
+    {
+        if (_sessions.TryRemove(clientId, out var pc))
+        {
+            pc.close();
+        }
+    }
+
+    private RTCPeerConnection CreatePeerConnection(string clientId)
+    {
+        var config = new RTCConfiguration
+        {
+            // For LAN-only, we only need host candidates
+            iceServers = new List<RTCIceServer>()
+        };
+
+        var pc = new RTCPeerConnection(config);
+
+        // Add H.264 video track
+        // Use H.264 Constrained Baseline for Safari compatibility
+        var videoFormat = new VideoFormat(
+            VideoCodecsEnum.H264,
+            96,
+            90000,
+            "profile-level-id=42e01f;packetization-mode=1;level-asymmetry-allowed=1");
+
+        var videoTrack = new MediaStreamTrack(
+            new List<VideoFormat> { videoFormat },
+            MediaStreamStatusEnum.SendOnly);
+
+        pc.addTrack(videoTrack);
+
+        // Connection state logging
+        pc.onconnectionstatechange += (state) =>
+        {
+            Console.WriteLine($"  [WebRTC] Client {clientId}: connection state → {state}");
+
+            if (state == RTCPeerConnectionState.connected)
+            {
+                Console.WriteLine($"  [WebRTC] Client {clientId}: ✅ Connected! Starting video...");
+                EnsureTestPatternRunning();
+            }
+            else if (state == RTCPeerConnectionState.disconnected ||
+                     state == RTCPeerConnectionState.failed ||
+                     state == RTCPeerConnectionState.closed)
+            {
+                Console.WriteLine($"  [WebRTC] Client {clientId}: Connection ended");
+            }
+        };
+
+        pc.onicecandidate += (candidate) =>
+        {
+            // ICE candidates are gathered automatically
+            // For LAN, host candidates are sufficient
+        };
+
+
+
+        return pc;
+    }
+
+    /// <summary>
+    /// Ensures the test-pattern frame generator is running.
+    /// In M0 this generates colored frames. In M1+ this becomes real desktop capture.
+    /// </summary>
+    private void EnsureTestPatternRunning()
+    {
+        if (_testPatternTask != null && !_testPatternTask.IsCompleted)
+            return;
+
+        _testPatternTask = Task.Run(() => TestPatternLoop(_cts.Token));
+    }
+
+    /// <summary>
+    /// Generate and send test-pattern frames to all connected peers.
+    /// Generates raw I420/NV12 frames and sends them via SIPSorcery.
+    /// </summary>
+    private async Task TestPatternLoop(CancellationToken ct)
+    {
+        Console.WriteLine("  [Video] Test pattern generator started (H.264 Constrained Baseline)");
+
+        EnsureFFmpeg();
+        using var encoder = new FFmpegVideoEncoder();
+
+        const int width = 1280;
+        const int height = 720;
+        const int targetFps = 30;
+        var frameDuration = TimeSpan.FromMilliseconds(1000.0 / targetFps);
+        uint rtpTimestamp = 0;
+        const uint rtpIncrement = 90000 / 30; // 90kHz clock / 30fps = 3000
+
+        while (!ct.IsCancellationRequested)
+        {
+            var frameStart = DateTime.UtcNow;
+
+            // Force keyframe every 2 seconds (60 frames) for rapid peer sync
+            if (_frameCount % (targetFps * 2) == 0)
+            {
+                encoder.ForceKeyFrame();
+            }
+
+            // Generate test pattern as raw BGRA pixels
+            var bgraFrame = GenerateTestPattern(width, height, _frameCount);
+
+            // Encode to H.264
+            var h264Sample = encoder.EncodeVideo(
+                width,
+                height,
+                bgraFrame,
+                VideoPixelFormatsEnum.Bgra,
+                VideoCodecsEnum.H264);
+
+            if (h264Sample != null && h264Sample.Length > 0)
+            {
+                // Send to all connected sessions
+                foreach (var (clientId, pc) in _sessions)
+                {
+                    if (pc.connectionState != RTCPeerConnectionState.connected)
+                        continue;
+
+                    try
+                    {
+                        pc.SendVideo(rtpTimestamp, h264Sample);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"  [Video] Error sending to {clientId}: {ex.Message}");
+                    }
+                }
+            }
+
+            _frameCount++;
+            rtpTimestamp += rtpIncrement;
+
+            // Frame timing
+            var elapsed = DateTime.UtcNow - frameStart;
+            var sleepTime = frameDuration - elapsed;
+            if (sleepTime > TimeSpan.Zero)
+            {
+                await Task.Delay(sleepTime, ct).ConfigureAwait(false);
+            }
+
+            // Log stats every 5 seconds
+            if (_frameCount % (targetFps * 5) == 0)
+            {
+                Console.WriteLine($"  [Video] Frames sent: {_frameCount}, " +
+                    $"Active sessions: {_sessions.Count(kv => kv.Value.connectionState == RTCPeerConnectionState.connected)}");
+            }
+        }
+
+        Console.WriteLine("  [Video] Test pattern generator stopped");
+    }
+
+    /// <summary>
+    /// Generate a simple test pattern as raw BGRA bytes.
+    /// Shows colored bars, a moving indicator, and frame counter text.
+    /// </summary>
+    private static byte[] GenerateTestPattern(int width, int height, int frameNumber)
+    {
+        // Create raw BGRA pixel buffer
+        var pixels = new byte[width * height * 4];
+
+        // Define color bars (BGRA format)
+        var colors = new (byte B, byte G, byte R)[]
+        {
+            (255, 255, 255), // White
+            (0, 255, 255),   // Yellow (BGR)
+            (255, 255, 0),   // Cyan
+            (0, 255, 0),     // Green
+            (255, 0, 255),   // Magenta
+            (0, 0, 255),     // Red
+            (255, 0, 0),     // Blue
+            (0, 0, 0),       // Black
+        };
+
+        int barWidth = width / colors.Length;
+
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int barIndex = Math.Min(x / barWidth, colors.Length - 1);
+                var (b, g, r) = colors[barIndex];
+
+                int pixelOffset = (y * width + x) * 4;
+                pixels[pixelOffset + 0] = b;     // Blue
+                pixels[pixelOffset + 1] = g;     // Green
+                pixels[pixelOffset + 2] = r;     // Red
+                pixels[pixelOffset + 3] = 255;   // Alpha
+            }
+        }
+
+        // Draw a moving white bar to show animation
+        int barY = (frameNumber * 4) % height;
+        int barHeight = 4;
+        for (int y = barY; y < Math.Min(barY + barHeight, height); y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int pixelOffset = (y * width + x) * 4;
+                pixels[pixelOffset + 0] = 255; // B
+                pixels[pixelOffset + 1] = 255; // G
+                pixels[pixelOffset + 2] = 255; // R
+                pixels[pixelOffset + 3] = 255; // A
+            }
+        }
+
+        // Draw a bouncing box
+        int boxSize = 60;
+        int period = 300;
+        int boxX = (int)(Math.Sin(frameNumber * 2.0 * Math.PI / period) * (width / 2 - boxSize) + width / 2);
+        int boxY = (int)(Math.Cos(frameNumber * 2.0 * Math.PI / (period * 0.7)) * (height / 2 - boxSize) + height / 2);
+
+        for (int y = Math.Max(0, boxY - boxSize / 2); y < Math.Min(height, boxY + boxSize / 2); y++)
+        {
+            for (int x = Math.Max(0, boxX - boxSize / 2); x < Math.Min(width, boxX + boxSize / 2); x++)
+            {
+                int pixelOffset = (y * width + x) * 4;
+                pixels[pixelOffset + 0] = 0;     // B
+                pixels[pixelOffset + 1] = 200;   // G
+                pixels[pixelOffset + 2] = 0;     // R
+                pixels[pixelOffset + 3] = 255;   // A
+            }
+        }
+
+        return pixels;
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        foreach (var (_, pc) in _sessions)
+        {
+            pc.close();
+        }
+        _sessions.Clear();
+        _cts.Dispose();
+    }
+}
+

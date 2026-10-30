@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="LocalDesk.Host.Tests/LocalDesk.Host.Tests.csproj" />
+  <Project Path="LocalDesk.Host/LocalDesk.Host.csproj" />
+</Solution>
