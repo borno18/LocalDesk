@@ -1,41 +1,43 @@
 # LocalDesk Development Handoff
 
 ## Current Milestone
-M2 — Remote Input
+M3 — Daily-Use Client
 
 ## Last Completed Task
-M1 completed and verified:
-- DXGI Desktop Duplication capture service implemented (`CaptureService.cs`).
-- Monitor and resolution enumeration implemented (`DisplayManager.cs`).
-- Live screen capture pipeline hooked into `WebRtcManager` with 1080p target resolution and standby fallback.
-- Added `/api/displays` endpoint to host.
-- Verified test suite (`dotnet test` -> 4/4 passing, `npm run build` -> 0 errors).
+M2 completed and verified:
+- WebRTC DataChannel hooked into `WebRtcManager` on host and `App.tsx` on client.
+- Structured input protocol implemented (`InputProtocol.cs`, `InputService.cs`, `CoordinateMapper.cs`).
+- Win32 `SendInput` and `SetCursorPos` injected for mouse clicks, movements, scrolls, and key presses.
+- Touch controls (tap, drag, long-press right click, two-finger scroll), Direct Touch vs Trackpad modes, and on-screen modifier toolbar implemented in web UI.
+- All 6 tests passing (`dotnet test`), client builds cleanly (`npm run build`).
 
 ## Verified
-- Host builds and tests pass (`dotnet test` -> 4 passed).
+- Host builds and tests pass (`dotnet test` -> 6 passed).
 - Web client builds without error (`npm run build`).
-- Host runs and serves `/health`, `/api/displays`, `/m0`, and `/` over local HTTPS.
-- Display manager correctly identifies `\\.\DISPLAY1`.
-- Capture service handles active, locked, and sleep states with automatic reconnection.
+- Coordinate mapper correctly normalizes and clamps boundaries.
+- Input protocol safely rejects invalid and oversized (>1024 bytes) messages.
+- WebRTC DataChannel connection and messaging verified in unit tests.
 
 ## Unverified
-- Physical iPad Safari streaming verification on real iPad hardware (UNVERIFIED).
+- Physical iPad touch latency and tactile feel on real iPad hardware (UNVERIFIED).
 
 ## Current Blockers
 None.
 
 ## Next Exact Task
-Implement M2:
-1. Create `Input/InputService.cs` using Win32 `SendInput` (mouse move, left/right click, wheel scroll, keyboard keystroke).
-2. Create `Input/CoordinateMapper.cs` mapping normalized coordinates (0.0 to 1.0) to actual monitor pixel coordinates.
-3. Hook WebRTC DataChannel in `WebRtcManager` and `web/src/App.tsx`.
-4. Implement touch and virtual trackpad modes in the web client.
+Implement M3:
+1. Pairing service with cryptographically random short-lived pairing codes (`Security/PairingService.cs`).
+2. Session authorization and token management (`Security/SessionManager.cs`).
+3. Pair/connect UI screen in React frontend with stored device token for auto-reconnection.
+4. PWA manifest and service worker configuration for full-screen iPad installation.
+5. WinForms / system tray application showing pairing code and connected devices.
 
 ## Relevant Files
-- `host/LocalDesk.Host/Input/InputService.cs`
-- `host/LocalDesk.Host/Input/CoordinateMapper.cs`
-- `host/LocalDesk.Host/Streaming/WebRtcManager.cs`
+- `host/LocalDesk.Host/Security/PairingService.cs`
+- `host/LocalDesk.Host/Security/SessionManager.cs`
 - `web/src/App.tsx`
+- `web/public/manifest.webmanifest`
+- `host/LocalDesk.Host/Program.cs`
 
 ## Last Test Commands
 ```powershell
@@ -45,4 +47,4 @@ cd ../web; npm run build
 ```
 
 ## Last Git Commit
-(Ready to commit M1 milestone)
+(Ready to commit M2 milestone)

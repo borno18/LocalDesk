@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Text;
 using LocalDesk.Host.Capture;
+using LocalDesk.Host.Input;
 using SIPSorcery.Net;
 using SIPSorceryMedia.Abstractions;
 using SIPSorceryMedia.FFmpeg;
@@ -10,18 +12,34 @@ using SIPSorceryMedia.FFmpeg;
 namespace LocalDesk.Host.Streaming;
 
 /// <summary>
-/// Manages WebRTC peer connections and live desktop video streaming.
-/// Feeds DXGI captured desktop frames into H.264 Constrained Baseline encoder.
+/// Manages WebRTC peer connections, live desktop video streaming, and remote input handling.
 /// </summary>
 public class WebRtcManager : IDisposable
 {
     private static bool _ffmpegInitialized;
     private static readonly object _initLock = new();
 
+    private readonly InputService _inputService = new();
+    private readonly InputProtocol _inputProtocol;
+
     private readonly ConcurrentDictionary<string, RTCPeerConnection> _sessions = new();
     private readonly CancellationTokenSource _cts = new();
     private Task? _streamingTask;
     private int _frameCount;
+
+    public WebRtcManager()
+    {
+        _inputProtocol = new InputProtocol(_inputService);
+
+        // Set primary display dimensions if available
+        var displays = DisplayManager.GetDisplays();
+        var primary = displays.FirstOrDefault(d => d.IsPrimary) ?? displays.FirstOrDefault();
+        if (primary != null)
+        {
+            _inputService.ScreenWidth = primary.Width;
+            _inputService.ScreenHeight = primary.Height;
+        }
+    }
 
     public static void EnsureFFmpeg()
     {
@@ -127,6 +145,25 @@ public class WebRtcManager : IDisposable
             MediaStreamStatusEnum.SendOnly);
 
         pc.addTrack(videoTrack);
+
+        // DataChannel for low-latency remote control input
+        pc.ondatachannel += (dc) =>
+        {
+            Console.WriteLine($"  [DataChannel] Client {clientId}: DataChannel opened ('{dc.label}')");
+
+            dc.onmessage += (dataChannel, protocol, data) =>
+            {
+                try
+                {
+                    var json = Encoding.UTF8.GetString(data);
+                    _inputProtocol.ProcessMessage(json);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"  [Input] Error processing client {clientId} input: {ex.Message}");
+                }
+            };
+        };
 
         // Connection state logging
         pc.onconnectionstatechange += (state) =>

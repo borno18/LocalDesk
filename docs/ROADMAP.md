@@ -6,7 +6,7 @@
 |---|-----------|-------|--------|--------|
 | M0 | Foundation | Repo, tooling, WebRTC feasibility | 🔄 In Progress | Week 1 |
 | M1 | Video Streaming | Desktop capture → iPad | 🔄 Completed | Week 2–3 |
-| M2 | Remote Input | Touch, keyboard, pointer | ⬜ Pending | Week 3–4 |
+| M2 | Remote Input | Touch, keyboard, pointer | 🔄 Completed | Week 3–4 |
 | M3 | Daily-Use Client | PWA, pairing, UX polish | ⬜ Pending | Week 5–6 |
 | M4 | Performance | NVENC, 60 FPS, adaptive | ⬜ Pending | Week 7–8 |
 | M5 | Extended Features | Audio, clipboard, files | ⬜ Pending | Week 9–10 |
@@ -53,13 +53,13 @@
 ## M2 — Remote Input
 
 ### Tasks
-- [ ] Implement WebRTC DataChannel on host and client
-- [ ] Define and validate input message protocol
-- [ ] Implement touch → pointer mapping (direct mode)
-- [ ] Implement trackpad mode
-- [ ] Implement keyboard input
-- [ ] Add modifier key toolbar
-- [ ] Validate coordinate mapping accuracy
+- [x] Implement WebRTC DataChannel on host and client
+- [x] Define and validate input message protocol
+- [x] Implement touch → pointer mapping (direct mode)
+- [x] Implement trackpad mode
+- [x] Implement keyboard input
+- [x] Add modifier key toolbar
+- [x] Validate coordinate mapping accuracy
 
 ### Acceptance Criteria
 - Click, drag, scroll work accurately on iPad

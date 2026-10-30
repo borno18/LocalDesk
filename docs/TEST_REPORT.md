@@ -2,21 +2,20 @@
 
 ## Test Runs
 
-### Run 2026-10-31 (M1 Live Screen Capture & Streaming Verification)
-- **Host Tests**: 4 passed, 0 failed (`LocalDesk.Host.Tests`)
+### Run 2026-10-31 (M2 Remote Input & WebRTC DataChannel Verification)
+- **Host Tests**: 6 passed, 0 failed (`LocalDesk.Host.Tests`)
   - `TestLanIpDiscovery`: Verified LAN IPv4 discovery (`<host-lan-ip>`).
   - `TestDisplayEnumeration`: Verified DXGI display discovery (`\\.\DISPLAY1`, Primary: true).
+  - `TestCoordinateMapping`: Verified normalized coordinate mapping [0.0, 1.0] to screen pixels, including edge cases and clamping protection.
+  - `TestInputProtocolValidation`: Verified parsing and dispatching of pointer movement, clicks, scrolling, and keyboard events; verified payload size limit (1024 bytes) and malformed JSON safety.
   - `TestCaptureServiceLifecycle`: Verified `CaptureService` instantiation, staging texture allocation, and graceful handling of display states.
   - `TestFFmpeg8InitAndEncode`: Verified H.264 Constrained Baseline encoding with FFmpeg 8.x.
-- **Frontend Build**: Passed (`web@0.0.0 build` via Vite + TypeScript, 0 errors).
-- **API Endpoints**:
-  - `GET https://127.0.0.1:5443/health`: Returns 200 OK with server stats.
-  - `GET https://127.0.0.1:5443/api/displays`: Returns active displays list JSON.
-  - `GET https://127.0.0.1:5443/`: Serves client web application.
-- **Streaming Pipeline**:
-  - Wired `CaptureService` into `WebRtcManager` streaming loop at 1080p target resolution.
-  - Integrated nearest-neighbor software scaler mapping source display resolution to 1080p stream.
-  - Standby pattern fallback implemented when desktop is locked or sleeping.
+- **Frontend Build**: Passed (`web@0.0.0 build` via Vite + TypeScript, 0 errors, 106 ms).
+- **WebRTC DataChannel**:
+  - Attached DataChannel handler in `WebRtcManager` on host.
+  - Configured ordered low-latency input channel (`input`) in client.
+  - Implemented Direct Touch and Virtual Trackpad control modes.
+  - Implemented on-screen modifier bar for iPad (Ctrl, Alt, Shift, Win, Esc, Tab, Enter, Backspace, shortcuts).
 
 ## Test Infrastructure
 
@@ -31,4 +30,4 @@
 - Location: `web/`
 
 ### Status
-- M1 automated checks: 100% PASS
+- M2 automated checks: 100% PASS
