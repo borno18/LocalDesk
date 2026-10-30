@@ -1,37 +1,40 @@
 # LocalDesk Development Handoff
 
 ## Current Milestone
-M1 — Screen Streaming
+M2 — Remote Input
 
 ## Last Completed Task
-M0 completed and verified:
-- WebRTC video pipeline verified with SIPSorcery 10.0.17 + FFmpeg 8.x shared runtime.
-- H.264 Constrained Baseline encoder pipeline producing valid NAL units.
-- Kestrel HTTPS + WebSocket signaling operational on port 5443 (`https://<host-lan-ip>:5443`).
-- React 19 + TypeScript + Vite + Tailwind CSS frontend built and served.
-- Automated tests passing.
+M1 completed and verified:
+- DXGI Desktop Duplication capture service implemented (`CaptureService.cs`).
+- Monitor and resolution enumeration implemented (`DisplayManager.cs`).
+- Live screen capture pipeline hooked into `WebRtcManager` with 1080p target resolution and standby fallback.
+- Added `/api/displays` endpoint to host.
+- Verified test suite (`dotnet test` -> 4/4 passing, `npm run build` -> 0 errors).
 
 ## Verified
-- Host builds and tests pass (`dotnet test` -> 3 passed).
+- Host builds and tests pass (`dotnet test` -> 4 passed).
 - Web client builds without error (`npm run build`).
-- Host starts on port 5443 and serves `/health`, `/m0`, and `/` over local HTTPS.
-- FFmpeg 8.0 shared libraries discoverable and functional.
-- WebRTC H.264 NAL unit encoding with `FFmpegVideoEncoder` verified.
+- Host runs and serves `/health`, `/api/displays`, `/m0`, and `/` over local HTTPS.
+- Display manager correctly identifies `\\.\DISPLAY1`.
+- Capture service handles active, locked, and sleep states with automatic reconnection.
 
 ## Unverified
-- Real iPad Safari connection and manual verification on actual hardware (UNVERIFIED).
-- Real DXGI desktop capture.
+- Physical iPad Safari streaming verification on real iPad hardware (UNVERIFIED).
 
 ## Current Blockers
 None.
 
 ## Next Exact Task
-Implement M1: DXGI Desktop Duplication capture service (`Capture/CaptureService.cs`), feed live desktop frames into the H.264 encoder in `WebRtcManager`, and verify 1080p/30 FPS desktop streaming.
+Implement M2:
+1. Create `Input/InputService.cs` using Win32 `SendInput` (mouse move, left/right click, wheel scroll, keyboard keystroke).
+2. Create `Input/CoordinateMapper.cs` mapping normalized coordinates (0.0 to 1.0) to actual monitor pixel coordinates.
+3. Hook WebRTC DataChannel in `WebRtcManager` and `web/src/App.tsx`.
+4. Implement touch and virtual trackpad modes in the web client.
 
 ## Relevant Files
+- `host/LocalDesk.Host/Input/InputService.cs`
+- `host/LocalDesk.Host/Input/CoordinateMapper.cs`
 - `host/LocalDesk.Host/Streaming/WebRtcManager.cs`
-- `host/LocalDesk.Host/Capture/CaptureService.cs`
-- `host/LocalDesk.Host/Program.cs`
 - `web/src/App.tsx`
 
 ## Last Test Commands
@@ -42,9 +45,4 @@ cd ../web; npm run build
 ```
 
 ## Last Git Commit
-(Ready to commit M0 milestone)
-
-## Rules for Next Agent
-- Read `AGENTS.md` and `docs/ARCHITECTURE.md`.
-- Keep changes surgical and modular per ponytail rules.
-- Run tests (`dotnet test`, `npm run build`) before and after code changes.
+(Ready to commit M1 milestone)

@@ -126,6 +126,9 @@ public class Program
             }
         });
 
+        // Displays endpoint
+        app.MapGet("/api/displays", () => Results.Json(LocalDesk.Host.Capture.DisplayManager.GetDisplays()));
+
         // Health check endpoint
         app.MapGet("/health", () => Results.Json(new
         {

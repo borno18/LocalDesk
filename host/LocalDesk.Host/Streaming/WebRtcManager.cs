@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using LocalDesk.Host.Capture;
 using SIPSorcery.Net;
 using SIPSorceryMedia.Abstractions;
 using SIPSorceryMedia.FFmpeg;
@@ -9,8 +10,8 @@ using SIPSorceryMedia.FFmpeg;
 namespace LocalDesk.Host.Streaming;
 
 /// <summary>
-/// Manages WebRTC peer connections and video streaming.
-/// For M0, generates an H.264 test-pattern video source.
+/// Manages WebRTC peer connections and live desktop video streaming.
+/// Feeds DXGI captured desktop frames into H.264 Constrained Baseline encoder.
 /// </summary>
 public class WebRtcManager : IDisposable
 {
@@ -19,7 +20,7 @@ public class WebRtcManager : IDisposable
 
     private readonly ConcurrentDictionary<string, RTCPeerConnection> _sessions = new();
     private readonly CancellationTokenSource _cts = new();
-    private Task? _testPatternTask;
+    private Task? _streamingTask;
     private int _frameCount;
 
     public static void EnsureFFmpeg()
@@ -135,7 +136,7 @@ public class WebRtcManager : IDisposable
             if (state == RTCPeerConnectionState.connected)
             {
                 Console.WriteLine($"  [WebRTC] Client {clientId}: ✅ Connected! Starting video...");
-                EnsureTestPatternRunning();
+                EnsureStreamingRunning();
             }
             else if (state == RTCPeerConnectionState.disconnected ||
                      state == RTCPeerConnectionState.failed ||
@@ -160,56 +161,77 @@ public class WebRtcManager : IDisposable
     /// Ensures the test-pattern frame generator is running.
     /// In M0 this generates colored frames. In M1+ this becomes real desktop capture.
     /// </summary>
-    private void EnsureTestPatternRunning()
+    private void EnsureStreamingRunning()
     {
-        if (_testPatternTask != null && !_testPatternTask.IsCompleted)
+        if (_streamingTask != null && !_streamingTask.IsCompleted)
             return;
 
-        _testPatternTask = Task.Run(() => TestPatternLoop(_cts.Token));
+        _streamingTask = Task.Run(() => StreamingLoop(_cts.Token));
     }
 
     /// <summary>
-    /// Generate and send test-pattern frames to all connected peers.
-    /// Generates raw I420/NV12 frames and sends them via SIPSorcery.
+    /// Capture desktop frames via DXGI Desktop Duplication and stream H.264 video.
+    /// Falls back to standby pattern if display is locked or sleeping.
     /// </summary>
-    private async Task TestPatternLoop(CancellationToken ct)
+    private async Task StreamingLoop(CancellationToken ct)
     {
-        Console.WriteLine("  [Video] Test pattern generator started (H.264 Constrained Baseline)");
+        Console.WriteLine("  [Video] Live streaming pipeline started (1080p @ 30 FPS)");
 
         EnsureFFmpeg();
         using var encoder = new FFmpegVideoEncoder();
+        using var captureService = new CaptureService(1920, 1080, 30);
 
-        const int width = 1280;
-        const int height = 720;
+        captureService.Initialize();
+        Console.WriteLine($"  [Video] Capture service state: {captureService.StatusMessage}");
+
+        const int width = 1920;
+        const int height = 1080;
         const int targetFps = 30;
         var frameDuration = TimeSpan.FromMilliseconds(1000.0 / targetFps);
         uint rtpTimestamp = 0;
         const uint rtpIncrement = 90000 / 30; // 90kHz clock / 30fps = 3000
 
+        byte[]? lastGoodPixels = null;
+
         while (!ct.IsCancellationRequested)
         {
             var frameStart = DateTime.UtcNow;
 
-            // Force keyframe every 2 seconds (60 frames) for rapid peer sync
+            // Periodic keyframe for fast connection sync
             if (_frameCount % (targetFps * 2) == 0)
             {
                 encoder.ForceKeyFrame();
             }
 
-            // Generate test pattern as raw BGRA pixels
-            var bgraFrame = GenerateTestPattern(width, height, _frameCount);
+            byte[] currentFramePixels;
 
-            // Encode to H.264
+            // Try capturing live desktop
+            if (captureService.TryCaptureFrame(16, out var captured) && captured != null)
+            {
+                currentFramePixels = captured.BgraPixels;
+                lastGoodPixels = currentFramePixels;
+            }
+            else if (lastGoodPixels != null)
+            {
+                // Screen unchanged or locked: re-send last frame
+                currentFramePixels = lastGoodPixels;
+            }
+            else
+            {
+                // Generating standby pattern until desktop is captured
+                currentFramePixels = GenerateTestPattern(width, height, _frameCount);
+            }
+
+            // Encode to H.264 Constrained Baseline
             var h264Sample = encoder.EncodeVideo(
                 width,
                 height,
-                bgraFrame,
+                currentFramePixels,
                 VideoPixelFormatsEnum.Bgra,
                 VideoCodecsEnum.H264);
 
             if (h264Sample != null && h264Sample.Length > 0)
             {
-                // Send to all connected sessions
                 foreach (var (clientId, pc) in _sessions)
                 {
                     if (pc.connectionState != RTCPeerConnectionState.connected)
@@ -229,7 +251,6 @@ public class WebRtcManager : IDisposable
             _frameCount++;
             rtpTimestamp += rtpIncrement;
 
-            // Frame timing
             var elapsed = DateTime.UtcNow - frameStart;
             var sleepTime = frameDuration - elapsed;
             if (sleepTime > TimeSpan.Zero)
@@ -237,15 +258,14 @@ public class WebRtcManager : IDisposable
                 await Task.Delay(sleepTime, ct).ConfigureAwait(false);
             }
 
-            // Log stats every 5 seconds
             if (_frameCount % (targetFps * 5) == 0)
             {
-                Console.WriteLine($"  [Video] Frames sent: {_frameCount}, " +
-                    $"Active sessions: {_sessions.Count(kv => kv.Value.connectionState == RTCPeerConnectionState.connected)}");
+                Console.WriteLine($"  [Video] Frames: {_frameCount}, Capture: {captureService.StatusMessage}, " +
+                    $"Peers: {_sessions.Count(kv => kv.Value.connectionState == RTCPeerConnectionState.connected)}");
             }
         }
 
-        Console.WriteLine("  [Video] Test pattern generator stopped");
+        Console.WriteLine("  [Video] Streaming loop stopped");
     }
 
     /// <summary>

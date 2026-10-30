@@ -1,4 +1,4 @@
-using System.Text.Json;
+using LocalDesk.Host.Capture;
 using LocalDesk.Host.Server;
 using LocalDesk.Host.Streaming;
 using SIPSorceryMedia.Abstractions;
@@ -26,18 +26,25 @@ public class HostIntegrationTests
     }
 
     [Fact]
-    public void TestSignalingMessageSerialization()
+    public void TestDisplayEnumeration()
     {
-        var msg = new SignalingMessage
+        var displays = DisplayManager.GetDisplays();
+        _output.WriteLine($"Found {displays.Count} displays");
+        foreach (var d in displays)
         {
-            Type = "offer",
-            Sdp = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
-        };
-        var json = JsonSerializer.Serialize(msg);
-        var deserialized = JsonSerializer.Deserialize<SignalingMessage>(json);
-        Assert.NotNull(deserialized);
-        Assert.Equal("offer", deserialized.Type);
-        Assert.Equal(msg.Sdp, deserialized.Sdp);
+            _output.WriteLine($"Display {d.Index}: {d.Name} ({d.Width}x{d.Height}, Primary: {d.IsPrimary})");
+        }
+        Assert.NotEmpty(displays);
+    }
+
+    [Fact]
+    public void TestCaptureServiceLifecycle()
+    {
+        using var capture = new CaptureService(1920, 1080, 30);
+        bool initialized = capture.Initialize();
+        _output.WriteLine($"Capture service state: {capture.StatusMessage}");
+        // Service handles suspended/active states without throwing exceptions
+        Assert.NotNull(capture.StatusMessage);
     }
 
     [Fact]

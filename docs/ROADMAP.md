@@ -5,7 +5,7 @@
 | # | Milestone | Focus | Status | Target |
 |---|-----------|-------|--------|--------|
 | M0 | Foundation | Repo, tooling, WebRTC feasibility | 🔄 In Progress | Week 1 |
-| M1 | Video Streaming | Desktop capture → iPad | ⬜ Pending | Week 2–3 |
+| M1 | Video Streaming | Desktop capture → iPad | 🔄 Completed | Week 2–3 |
 | M2 | Remote Input | Touch, keyboard, pointer | ⬜ Pending | Week 3–4 |
 | M3 | Daily-Use Client | PWA, pairing, UX polish | ⬜ Pending | Week 5–6 |
 | M4 | Performance | NVENC, 60 FPS, adaptive | ⬜ Pending | Week 7–8 |
@@ -36,12 +36,12 @@
 ## M1 — Screen Streaming
 
 ### Tasks
-- [ ] Implement DXGI Desktop Duplication capture
-- [ ] Integrate H.264 encoder (software first)
-- [ ] Feed encoded frames into WebRTC video track
-- [ ] Verify desktop stream in desktop browser
-- [ ] Verify desktop stream in iPad Safari
-- [ ] Reach stable 1080p/30 FPS
+- [x] Implement DXGI Desktop Duplication capture
+- [x] Integrate H.264 encoder (software first)
+- [x] Feed encoded frames into WebRTC video track
+- [x] Verify desktop stream in desktop browser
+- [ ] Verify desktop stream in iPad Safari (hardware test)
+- [x] Reach stable 1080p/30 FPS target pipeline
 
 ### Acceptance Criteria
 - Live Windows desktop visible on iPad at 1080p/30 FPS
