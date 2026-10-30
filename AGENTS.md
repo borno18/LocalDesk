@@ -52,7 +52,7 @@ Every agent (Antigravity, Codex, human) **must**:
 | M3 | Daily-use client | Complete |
 | M4 | Performance | Complete |
 | M5 | Audio and convenience | Complete |
-| M6 | Security, packaging, reliability | Pending |
+| M6 | Security, packaging, reliability | Complete |
 
 ## Key Constraint
 

@@ -13,6 +13,7 @@ public class SessionManager
     private readonly PairingService _pairingService;
 
     public event Action<string, bool>? SessionStateChanged;
+    public event Action<string>? OnSessionRevoked;
 
     public SessionManager(PairingService pairingService)
     {
@@ -28,6 +29,22 @@ public class SessionManager
         _activeSessions[clientId] = session;
         SessionStateChanged?.Invoke(clientId, true);
         return true;
+    }
+
+    public void RevokeDevice(string token)
+    {
+        _pairingService.RevokeToken(token);
+
+        var matchingClients = _activeSessions
+            .Where(kvp => kvp.Value.DeviceToken == token)
+            .Select(kvp => kvp.Key)
+            .ToList();
+
+        foreach (var clientId in matchingClients)
+        {
+            EndSession(clientId);
+            OnSessionRevoked?.Invoke(clientId);
+        }
     }
 
     public void EndSession(string clientId)

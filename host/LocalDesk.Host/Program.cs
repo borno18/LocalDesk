@@ -76,6 +76,15 @@ public class Program
             KeepAliveInterval = TimeSpan.FromSeconds(30)
         });
 
+        // Security headers middleware
+        app.Use(async (context, next) =>
+        {
+            context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
+            context.Response.Headers.Append("X-Frame-Options", "DENY");
+            context.Response.Headers.Append("Referrer-Policy", "no-referrer");
+            await next();
+        });
+
         // Determine web app dist path
         var distPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web/dist"));
         if (!Directory.Exists(distPath))
@@ -168,12 +177,19 @@ public class Program
             return Results.Ok(new { status = "ok", muted = rtc.Audio.IsMuted });
         });
 
+        // Device session revocation endpoint
+        app.MapPost("/api/pairing/revoke", (SessionManager sManager, RevokeRequest req) =>
+        {
+            sManager.RevokeDevice(req.Token);
+            return Results.Ok(new { status = "revoked" });
+        });
+
         // Health check endpoint
         app.MapGet("/health", (PairingService pService, SessionManager sManager) => Results.Json(new
         {
             status = "ok",
             version = "0.1.0",
-            milestone = "M5",
+            milestone = "M6",
             lanIp = lanIp,
             activeSessions = sManager.ActiveSessionCount,
             approvedDevices = pService.ApprovedDeviceCount,
@@ -182,6 +198,8 @@ public class Program
 
         // Start system tray application
         var rtcService = app.Services.GetRequiredService<WebRtcManager>();
+        sessionManager.OnSessionRevoked += (cid) => rtcService.RemoveSession(cid);
+
         var trayApp = new TrayApplication(pairingService, sessionManager, rtcService, lanIp, port);
         trayApp.Start();
 
@@ -199,6 +217,7 @@ public class Program
 public record ProfileRequest(string Profile);
 public record DisplayRequest(int DisplayIndex);
 public record AudioMuteRequest(bool Muted);
+public record RevokeRequest(string Token);
 
 /// <summary>
 /// Utility for finding LAN IP addresses.

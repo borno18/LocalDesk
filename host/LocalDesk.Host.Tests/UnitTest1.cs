@@ -240,4 +240,56 @@ public class HostIntegrationTests
         // audioService should not throw even if audio device is unavailable
         audioService.Stop();
     }
+
+    [Fact]
+    public void TestDeviceRevocationClosesActiveSession()
+    {
+        var pairing = new PairingService();
+        var sessionMgr = new SessionManager(pairing);
+
+        var code = pairing.CurrentCode;
+        var pairRes = pairing.TryPair(code, "iPad Air Test");
+        Assert.True(pairRes.Success);
+        var token = pairRes.DeviceToken!;
+
+        bool authed = sessionMgr.AuthorizeSession("client-m6", token);
+        Assert.True(authed);
+        Assert.True(sessionMgr.IsSessionAuthorized("client-m6"));
+
+        string? revokedClientId = null;
+        sessionMgr.OnSessionRevoked += (cid) => revokedClientId = cid;
+
+        // Perform revocation
+        sessionMgr.RevokeDevice(token);
+
+        Assert.Equal("client-m6", revokedClientId);
+        Assert.False(sessionMgr.IsSessionAuthorized("client-m6"));
+        Assert.False(pairing.IsTokenValid(token));
+        Assert.Equal(0, sessionMgr.ActiveSessionCount);
+        Assert.Equal(0, pairing.ApprovedDeviceCount);
+    }
+
+    [Fact]
+    public void TestPairingLockoutAfterMaxAttempts()
+    {
+        var pairing = new PairingService();
+        var goodCode = pairing.CurrentCode;
+
+        // Attempt 5 bad codes
+        for (int i = 0; i < 5; i++)
+        {
+            var res = pairing.TryPair("0000-0000", "Attacker");
+            Assert.False(res.Success);
+        }
+
+        // Even with the correct code, lockout is enforced
+        var lockedRes = pairing.TryPair(goodCode, "Legitimate Device");
+        Assert.False(lockedRes.Success);
+        Assert.Contains("locked", lockedRes.ErrorMessage ?? "", StringComparison.OrdinalIgnoreCase);
+
+        // Regenerating code resets failed attempts
+        var freshCode = pairing.GenerateNewCode();
+        var freshRes = pairing.TryPair(freshCode, "Legitimate Device");
+        Assert.True(freshRes.Success);
+    }
 }

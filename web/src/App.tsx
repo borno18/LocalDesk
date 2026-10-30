@@ -384,10 +384,17 @@ export default function App() {
   };
 
   const forgetDevice = () => {
+    if (deviceToken) {
+      fetch('/api/pairing/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: deviceToken }),
+      }).catch(() => {});
+    }
     disconnect();
     setDeviceToken(null);
     localStorage.removeItem('localdesk_token');
-    addLog('Device token removed.');
+    addLog('Device token removed and revoked on host.');
   };
 
   // Video stats polling

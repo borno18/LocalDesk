@@ -52,3 +52,25 @@
 - **System Tray Integration**:
   - `TrayApplication.cs` with NotifyIcon, pairing code copy, IP copy, audio mute toggle, session count, and exit menu verified.
 - **Status**: M5 automated checks: 100% PASS (iPad physical audio/touch testing UNVERIFIED until live device run).
+
+### Run 2026-10-31 (M6 Security, Packaging & Reliability Verification)
+- **Host Tests**: 15 passed, 0 failed (`LocalDesk.Host.Tests`, duration: 680 ms)
+  - `TestLanIpDiscovery`: Verified LAN IPv4 discovery.
+  - `TestDisplayEnumeration`: Verified DXGI display discovery (`\\.\DISPLAY1`).
+  - `TestQualityProfileSwitching`: Verified dynamic profile changes (Smooth/Balanced/Quality).
+  - `TestPairingCodeGenerationAndVerification`: Verified 8-char CSPRNG codes and 256-bit tokens.
+  - `TestSessionManagerAuthorization`: Verified session authentication with device tokens.
+  - `TestCoordinateMapping`: Verified normalized coordinate mapping and bounds clamping.
+  - `TestInputProtocolValidation`: Verified protocol JSON parsing, dispatching, and security constraints.
+  - `TestCaptureServiceLifecycle`: Verified `CaptureService` dynamic profile adjustment and initialization.
+  - `TestNvencSteadyStatePerformance`: NVENC 1080p frame encode latency verified at 5.71 ms.
+  - `TestOpusEncoding`: Concentus Opus 20ms frame encoding and WebRTC audio packetization verified.
+  - `TestClipboardNativeService`: Win32 clipboard read/write roundtrip verified.
+  - `TestClipboardProtocolMessage`: DataChannel clipboard message dispatch verified.
+  - `TestAudioServiceLifecycle`: WASAPI loopback start, stop, and mute toggling verified.
+  - `TestDeviceRevocationClosesActiveSession`: **Verified**. Calling `RevokeDevice(token)` immediately invalidates token, terminates active session, clears active session count, and triggers `OnSessionRevoked`.
+  - `TestPairingLockoutAfterMaxAttempts`: **Verified**. 5 consecutive failed attempts lock the active code immediately; legitimate attempts are rejected until host regenerates a fresh code.
+- **Frontend Build**: Passed (`npm run build`, 0 errors, 121 ms).
+- **Release Packaging**: Passed (`scripts/publish-release.ps1` successfully created `release/LocalDesk-win-x64/` with bundled web dist and FFmpeg codecs).
+- **Firewall Scripts**: Passed (`scripts/setup-firewall.ps1` and `scripts/remove-firewall.ps1` created).
+- **Status**: M6 automated checks: 100% PASS (Production MVP Ready).
