@@ -28,6 +28,7 @@ public class WebRtcManager : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private Task? _streamingTask;
     private int _frameCount;
+    private volatile bool _forceKeyFrame = true;
 
     private int _targetWidth = 1920;
     private int _targetHeight = 1080;
@@ -274,6 +275,7 @@ public class WebRtcManager : IDisposable
             if (state == RTCPeerConnectionState.connected)
             {
                 Console.WriteLine($"  [WebRTC] Client {clientId}: ✅ Connected! Starting video...");
+                _forceKeyFrame = true;
                 EnsureStreamingRunning();
             }
             else if (state == RTCPeerConnectionState.disconnected ||
@@ -335,7 +337,6 @@ public class WebRtcManager : IDisposable
         captureService.Initialize(_displayIndex);
         Console.WriteLine($"  [Video] Capture service state: {captureService.StatusMessage}");
 
-        uint rtpTimestamp = 0;
         byte[]? lastGoodPixels = null;
 
         while (!ct.IsCancellationRequested)
@@ -347,10 +348,11 @@ public class WebRtcManager : IDisposable
             uint rtpIncrement = (uint)(90000 / fps);
             var frameDuration = TimeSpan.FromMilliseconds(1000.0 / fps);
 
-            // Periodic keyframe for fast connection sync
-            if (_frameCount % (fps * 2) == 0)
+            // Periodic or on-connect keyframe for fast connection sync
+            if (_forceKeyFrame || _frameCount % (fps * 2) == 0)
             {
                 encoder.ForceKeyFrame();
+                _forceKeyFrame = false;
             }
 
             byte[] currentFramePixels;
@@ -387,7 +389,8 @@ public class WebRtcManager : IDisposable
 
                     try
                     {
-                        pc.SendVideo(rtpTimestamp, h264Sample);
+                        // SIPSorcery SendVideo expects the frame duration in RTP timestamp units (e.g. 1500 for 60 FPS)
+                        pc.SendVideo(rtpIncrement, h264Sample);
                     }
                     catch (Exception ex)
                     {
@@ -397,7 +400,6 @@ public class WebRtcManager : IDisposable
             }
 
             _frameCount++;
-            rtpTimestamp += rtpIncrement;
 
             var elapsed = DateTime.UtcNow - frameStart;
             var sleepTime = frameDuration - elapsed;

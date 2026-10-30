@@ -182,16 +182,19 @@ export default function App() {
     pc.addTransceiver('audio', { direction: 'recvonly' });
 
     pc.ontrack = (event) => {
+      addLog(`Track received: ${event.track.kind} (${event.track.id})`);
+      const stream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream([event.track]);
+
       if (event.track.kind === 'video') {
-        addLog('Video track received');
-        if (videoRef.current && event.streams[0]) {
-          videoRef.current.srcObject = event.streams[0];
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.muted = true;
+          videoRef.current.playsInline = true;
           videoRef.current.play().catch((err) => addLog(`Video play: ${err.message}`));
         }
       } else if (event.track.kind === 'audio') {
-        addLog('Audio track received (Opus)');
-        if (audioRef.current && event.streams[0]) {
-          audioRef.current.srcObject = event.streams[0];
+        if (audioRef.current) {
+          audioRef.current.srcObject = stream;
           audioRef.current.play().catch((err) => addLog(`Audio play: ${err.message}`));
         }
       }
@@ -752,6 +755,8 @@ export default function App() {
           autoPlay
           playsInline
           muted
+          onLoadedMetadata={() => addLog(`Video metadata: ${videoRef.current?.videoWidth}×${videoRef.current?.videoHeight}`)}
+          onPlaying={() => addLog('Video rendering active')}
           className="w-full h-full object-contain pointer-events-none"
         />
         <audio

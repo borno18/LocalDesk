@@ -32,11 +32,17 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "Frontend build failed."
 }
 
+# Stop existing host process if running
+Get-Process -Name "LocalDesk.Host" -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+
 # 2. Publish .NET Host
 Write-Host "`n[2/4] Publishing Windows host (.NET 10 win-x64)..." -ForegroundColor Yellow
 $absOutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 if (Test-Path $absOutputDir) {
-    Remove-Item -Recurse -Force $absOutputDir
+    try {
+        Remove-Item -Recurse -Force $absOutputDir -ErrorAction SilentlyContinue
+    } catch { }
 }
 
 dotnet publish host/LocalDesk.Host/LocalDesk.Host.csproj `

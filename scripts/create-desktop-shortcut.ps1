@@ -12,3 +12,4 @@ $Shortcut.IconLocation = "$env:SystemRoot\System32\shell32.dll,15" # Display / s
 $Shortcut.Save()
 
 Write-Host "✅ Desktop shortcut created: $ShortcutPath" -ForegroundColor Green
+

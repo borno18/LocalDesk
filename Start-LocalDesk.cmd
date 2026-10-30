@@ -39,3 +39,4 @@ if %ERRORLEVEL% neq 0 (
     echo [LocalDesk] Host stopped with error code %ERRORLEVEL%.
     pause
 )
+
