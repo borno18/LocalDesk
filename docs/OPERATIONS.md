@@ -54,3 +54,4 @@ To start LocalDesk automatically when you log into Windows:
 ### Scenario D: iPad device token lost or expired
 - **Cause**: Browser cache cleared, or device was unshared.
 - **Solution**: Right-click the LocalDesk system tray icon on Windows, click *Regenerate Pairing Code*, and enter the new code on the iPad.
+

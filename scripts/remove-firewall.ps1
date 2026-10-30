@@ -26,3 +26,4 @@ netsh advfirewall firewall delete rule name="LocalDesk Server (TCP-In)" 2>$null 
 netsh advfirewall firewall delete rule name="LocalDesk Media (UDP-In)" 2>$null | Out-Null
 
 Write-Host "✅ LocalDesk firewall rules removed." -ForegroundColor Green
+

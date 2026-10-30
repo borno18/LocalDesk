@@ -34,3 +34,4 @@ Write-Host "✅ Firewall rules created successfully:" -ForegroundColor Green
 Write-Host "   - TCP Port $Port (Inbound, Private/Domain profiles)"
 Write-Host "   - UDP Port $Port (Inbound, Private/Domain profiles)"
 Write-Host "Local iPad devices on your home LAN can now connect to https://<LAN-IP>:$Port"
+

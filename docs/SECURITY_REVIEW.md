@@ -45,3 +45,4 @@ LocalDesk is an authenticated, encrypted, LAN-only remote desktop streaming solu
   - Instant session termination and token invalidation on revocation.
   - Coordinate normalization and bounds checking.
   - Input protocol message size and malformed JSON safety.
+

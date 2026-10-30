@@ -84,3 +84,4 @@ Write-Host "✅ Release build successfully packaged:" -ForegroundColor Green
 Write-Host "   Directory: $absOutputDir"
 Write-Host "   Launcher:  Start-LocalDesk.cmd"
 Write-Host "═══════════════════════════════════════════════════════" -ForegroundColor Green
+
