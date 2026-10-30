@@ -12,10 +12,17 @@ interface StatsState {
 type ControlMode = 'touch' | 'trackpad';
 
 export default function App() {
+  const [deviceToken, setDeviceToken] = useState<string | null>(() => localStorage.getItem('localdesk_token'));
+  const [pairingCode, setPairingCode] = useState('');
+  const [deviceName, setDeviceName] = useState(() => localStorage.getItem('localdesk_device_name') || 'iPad Air');
+  const [pairingError, setPairingError] = useState<string | null>(null);
+
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [controlMode, setControlMode] = useState<ControlMode>('touch');
-  const [showToolbar, setShowToolbar] = useState(true);
+  const [showToolbar, setShowToolbar] = useState(false);
+  const [showModifiers, setShowModifiers] = useState(true);
+
   const [stats, setStats] = useState<StatsState>({
     fps: '0',
     bitrate: '0 kbps',
@@ -27,14 +34,12 @@ export default function App() {
   const [logs, setLogs] = useState<string[]>([]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const dcRef = useRef<RTCDataChannel | null>(null);
   const statsTimerRef = useRef<number | null>(null);
   const lastStatsRef = useRef({ frames: 0, bytes: 0, time: 0 });
 
-  // Virtual pointer tracking for trackpad mode
   const virtualCursorRef = useRef({ x: 0.5, y: 0.5 });
   const touchStateRef = useRef<{
     startX: number;
@@ -99,101 +104,220 @@ export default function App() {
     }));
   }, [addLog]);
 
-  const connect = useCallback(() => {
+  const startWebRtcNegotiation = useCallback(async (ws: WebSocket) => {
+    addLog('Creating RTCPeerConnection...');
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    pcRef.current = pc;
+
+    // Create low-latency DataChannel
+    const dc = pc.createDataChannel('input', { ordered: true });
+    dcRef.current = dc;
+
+    dc.onopen = () => addLog('DataChannel active (touch/keyboard control enabled)');
+    dc.onclose = () => addLog('DataChannel closed');
+
+    pc.addTransceiver('video', { direction: 'recvonly' });
+
+    pc.ontrack = (event) => {
+      addLog('Video track received');
+      if (videoRef.current && event.streams[0]) {
+        videoRef.current.srcObject = event.streams[0];
+        videoRef.current.play().catch((err) => addLog(`Video play: ${err.message}`));
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      const state = pc.connectionState;
+      addLog(`WebRTC state: ${state}`);
+      setStats((s) => ({ ...s, connectionState: state }));
+      if (state === 'connected') {
+        setIsConnected(true);
+        setIsConnecting(false);
+      } else if (state === 'failed' || state === 'disconnected' || state === 'closed') {
+        setIsConnected(false);
+        setIsConnecting(false);
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      setStats((s) => ({ ...s, iceState: pc.iceConnectionState }));
+    };
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'candidate',
+            candidate: event.candidate.candidate,
+            sdpMid: event.candidate.sdpMid,
+            sdpMLineIndex: event.candidate.sdpMLineIndex,
+          }),
+        );
+      }
+    };
+
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      addLog('Sending SDP offer to host...');
+      ws.send(JSON.stringify({ type: 'offer', sdp: offer.sdp }));
+    } catch (err: unknown) {
+      addLog(`Negotiation error: ${err instanceof Error ? err.message : String(err)}`);
+      disconnect();
+    }
+  }, [addLog, disconnect]);
+
+  const connect = useCallback((tokenToUse?: string) => {
     disconnect();
     setIsConnecting(true);
-    addLog('Initiating connection...');
+    setPairingError(null);
 
+    const activeToken = tokenToUse || deviceToken;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host || 'localhost:5443';
     const wsUrl = `${protocol}//${host}/signal`;
-    addLog(`Connecting signaling WebSocket: ${wsUrl}`);
 
+    addLog(`Connecting to host: ${wsUrl}`);
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
-    ws.onopen = async () => {
-      addLog('Signaling connected. Creating RTCPeerConnection...');
-      const pc = new RTCPeerConnection({ iceServers: [] });
-      pcRef.current = pc;
-
-      // Create DataChannel for remote control
-      const dc = pc.createDataChannel('input', { ordered: true });
-      dcRef.current = dc;
-
-      dc.onopen = () => addLog('WebRTC DataChannel connected (low-latency input active)');
-      dc.onclose = () => addLog('WebRTC DataChannel closed');
-
-      pc.addTransceiver('video', { direction: 'recvonly' });
-
-      pc.ontrack = (event) => {
-        addLog('Remote desktop video stream active');
-        if (videoRef.current && event.streams[0]) {
-          videoRef.current.srcObject = event.streams[0];
-          videoRef.current.play().catch((err) => addLog(`Video playback notice: ${err.message}`));
-        }
-      };
-
-      pc.onconnectionstatechange = () => {
-        const state = pc.connectionState;
-        addLog(`Connection state: ${state}`);
-        setStats((s) => ({ ...s, connectionState: state }));
-        if (state === 'connected') {
-          setIsConnected(true);
-          setIsConnecting(false);
-        } else if (state === 'failed' || state === 'disconnected' || state === 'closed') {
-          setIsConnected(false);
-          setIsConnecting(false);
-        }
-      };
-
-      pc.oniceconnectionstatechange = () => {
-        setStats((s) => ({ ...s, iceState: pc.iceConnectionState }));
-      };
-
-      pc.onicecandidate = (event) => {
-        if (event.candidate && ws.readyState === WebSocket.OPEN) {
-          ws.send(
-            JSON.stringify({
-              type: 'candidate',
-              candidate: event.candidate.candidate,
-              sdpMid: event.candidate.sdpMid,
-              sdpMLineIndex: event.candidate.sdpMLineIndex,
-            }),
-          );
-        }
-      };
-
-      try {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        ws.send(JSON.stringify({ type: 'offer', sdp: offer.sdp }));
-      } catch (err: unknown) {
-        addLog(`Failed to negotiate WebRTC: ${err instanceof Error ? err.message : String(err)}`);
-        disconnect();
+    ws.onopen = () => {
+      addLog('Signaling channel established.');
+      if (activeToken) {
+        // Authenticate with existing token
+        addLog('Authenticating with stored device token...');
+        ws.send(JSON.stringify({ type: 'auth', token: activeToken }));
+      } else {
+        addLog('Device not paired. Pairing code required.');
+        setIsConnecting(false);
       }
     };
 
     ws.onmessage = async (event) => {
       try {
         const msg = JSON.parse(event.data);
-        if (msg.type === 'answer' && pcRef.current) {
-          await pcRef.current.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
-        } else if (msg.type === 'candidate' && pcRef.current && msg.candidate) {
-          await pcRef.current.addIceCandidate({
-            candidate: msg.candidate,
-            sdpMid: msg.sdpMid,
-            sdpMLineIndex: msg.sdpMLineIndex,
-          });
+
+        switch (msg.type) {
+          case 'paired': {
+            addLog('Pairing approved by host!');
+            const token = msg.token;
+            setDeviceToken(token);
+            localStorage.setItem('localdesk_token', token);
+            localStorage.setItem('localdesk_device_name', deviceName);
+            setPairingError(null);
+            // Now proceed with WebRTC
+            startWebRtcNegotiation(ws);
+            break;
+          }
+
+          case 'pair_error': {
+            addLog(`Pairing failed: ${msg.data}`);
+            setPairingError(msg.data || 'Failed to pair with host');
+            setIsConnecting(false);
+            break;
+          }
+
+          case 'auth_success': {
+            addLog('Device authenticated successfully.');
+            startWebRtcNegotiation(ws);
+            break;
+          }
+
+          case 'auth_error': {
+            addLog('Device token rejected or expired.');
+            setDeviceToken(null);
+            localStorage.removeItem('localdesk_token');
+            setPairingError('Session authorization expired. Please enter pairing code.');
+            setIsConnecting(false);
+            break;
+          }
+
+          case 'answer': {
+            if (pcRef.current) {
+              addLog('SDP answer accepted.');
+              await pcRef.current.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+            }
+            break;
+          }
+
+          case 'candidate': {
+            if (pcRef.current && msg.candidate) {
+              await pcRef.current.addIceCandidate({
+                candidate: msg.candidate,
+                sdpMid: msg.sdpMid,
+                sdpMLineIndex: msg.sdpMLineIndex,
+              });
+            }
+            break;
+          }
         }
       } catch (err: unknown) {
-        addLog(`Signal error: ${err instanceof Error ? err.message : String(err)}`);
+        addLog(`Protocol error: ${err instanceof Error ? err.message : String(err)}`);
       }
     };
 
-    ws.onerror = () => setIsConnecting(false);
-    ws.onclose = () => setIsConnecting(false);
-  }, [addLog, disconnect]);
+    ws.onerror = () => {
+      addLog('WebSocket connection failed.');
+      setIsConnecting(false);
+    };
+
+    ws.onclose = () => {
+      setIsConnecting(false);
+    };
+  }, [addLog, deviceName, deviceToken, disconnect, startWebRtcNegotiation]);
+
+  const handlePairSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pairingCode.trim()) return;
+
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      // Open WebSocket and send pair request
+      setIsConnecting(true);
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const host = window.location.host || 'localhost:5443';
+      const ws = new WebSocket(`${protocol}//${host}/signal`);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        addLog(`Submitting pairing code: ${pairingCode.trim()}...`);
+        ws.send(JSON.stringify({
+          type: 'pair',
+          code: pairingCode.trim(),
+          deviceName: deviceName.trim(),
+        }));
+      };
+
+      ws.onmessage = async (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'paired') {
+          addLog('Device paired successfully!');
+          const token = msg.token;
+          setDeviceToken(token);
+          localStorage.setItem('localdesk_token', token);
+          setPairingError(null);
+          startWebRtcNegotiation(ws);
+        } else if (msg.type === 'pair_error') {
+          setPairingError(msg.data);
+          setIsConnecting(false);
+        }
+      };
+
+      ws.onerror = () => setIsConnecting(false);
+    } else {
+      wsRef.current.send(JSON.stringify({
+        type: 'pair',
+        code: pairingCode.trim(),
+        deviceName: deviceName.trim(),
+      }));
+    }
+  };
+
+  const forgetDevice = () => {
+    disconnect();
+    setDeviceToken(null);
+    localStorage.removeItem('localdesk_token');
+    addLog('Device token removed.');
+  };
 
   // Video stats polling
   useEffect(() => {
@@ -233,7 +357,7 @@ export default function App() {
           }
         });
       } catch {
-        // Ignore
+        // Ignore stats errors
       }
     }, 1000);
 
@@ -241,12 +365,11 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isConnected, stats.resolution]);
 
-  // Keyboard listener
+  // Keyboard handler
   useEffect(() => {
     if (!isConnected) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Allow F12 or reload shortcuts for debugging
       if (e.key === 'F12' || (e.ctrlKey && e.key === 'r')) return;
       e.preventDefault();
       sendInput({ type: 'keyboard.key', code: e.code, state: 'down' });
@@ -266,27 +389,22 @@ export default function App() {
     };
   }, [isConnected, sendInput]);
 
-  // Compute normalized coordinates inside video
+  // Touch and pointer tracking
   const getNormalizedCoords = (clientX: number, clientY: number): { x: number; y: number } | null => {
     const video = videoRef.current;
     if (!video) return null;
-
     const rect = video.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
-
-    const normX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const normY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-
-    return { x: normX, y: normY };
+    return {
+      x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+    };
   };
 
-  // Pointer / Mouse events
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (e.pointerType === 'touch') return; // Handled in touch events
+    if (e.pointerType === 'touch') return;
     const coords = getNormalizedCoords(e.clientX, e.clientY);
-    if (coords) {
-      sendInput({ type: 'pointer.move', x: coords.x, y: coords.y });
-    }
+    if (coords) sendInput({ type: 'pointer.move', x: coords.x, y: coords.y });
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
@@ -306,7 +424,6 @@ export default function App() {
     sendInput({ type: 'pointer.scroll', deltaX: e.deltaX / 100, deltaY: e.deltaY / 100 });
   };
 
-  // Touch event handlers for iPad
   const handleTouchStart = (e: React.TouchEvent) => {
     const touches = e.touches;
     const t0 = touches[0];
@@ -326,13 +443,9 @@ export default function App() {
       const coords = getNormalizedCoords(t0.clientX, t0.clientY);
       if (coords) {
         sendInput({ type: 'pointer.move', x: coords.x, y: coords.y });
-
-        // Long press for right click (500ms)
         touchStateRef.current.longPressTimer = window.setTimeout(() => {
           sendInput({ type: 'pointer.button', button: 'right', state: 'down' });
-          window.setTimeout(() => {
-            sendInput({ type: 'pointer.button', button: 'right', state: 'up' });
-          }, 50);
+          window.setTimeout(() => sendInput({ type: 'pointer.button', button: 'right', state: 'up' }), 50);
           touchStateRef.current.longPressTimer = null;
         }, 500);
       }
@@ -343,7 +456,6 @@ export default function App() {
     const touches = e.touches;
     const ts = touchStateRef.current;
 
-    // If moved more than 8px, cancel long press
     if (ts.longPressTimer) {
       const dist = Math.hypot(touches[0].clientX - ts.startX, touches[0].clientY - ts.startY);
       if (dist > 8) {
@@ -364,21 +476,16 @@ export default function App() {
           }
         }
       } else {
-        // Trackpad mode: delta movement
         const deltaX = (t0.clientX - ts.lastX) / window.innerWidth;
         const deltaY = (t0.clientY - ts.lastY) / window.innerHeight;
-
         const cur = virtualCursorRef.current;
         cur.x = Math.max(0, Math.min(1, cur.x + deltaX * 1.5));
         cur.y = Math.max(0, Math.min(1, cur.y + deltaY * 1.5));
-
         sendInput({ type: 'pointer.move', x: cur.x, y: cur.y });
       }
-
       ts.lastX = t0.clientX;
       ts.lastY = t0.clientY;
     } else if (touches.length === 2) {
-      // Two-finger scroll
       const dy = (touches[0].clientY - ts.lastY) / 10;
       sendInput({ type: 'pointer.scroll', deltaX: 0, deltaY: -dy });
       ts.lastY = touches[0].clientY;
@@ -391,19 +498,16 @@ export default function App() {
       clearTimeout(ts.longPressTimer);
       ts.longPressTimer = null;
     }
-
     const duration = performance.now() - ts.startTime;
 
     if (controlMode === 'touch') {
       if (ts.isDrag) {
         sendInput({ type: 'pointer.button', button: 'left', state: 'up' });
       } else if (duration < 300 && ts.numTouches === 1) {
-        // Tap = Click
         sendInput({ type: 'pointer.button', button: 'left', state: 'down' });
         setTimeout(() => sendInput({ type: 'pointer.button', button: 'left', state: 'up' }), 30);
       }
     } else {
-      // Trackpad mode tap
       if (duration < 250) {
         if (ts.numTouches === 1) {
           sendInput({ type: 'pointer.button', button: 'left', state: 'down' });
@@ -434,12 +538,12 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-slate-950 text-slate-100 font-sans select-none overflow-hidden touch-none">
-      {/* Top Header Bar */}
-      <header className="flex items-center justify-between px-3 py-1.5 bg-slate-900 border-b border-slate-800 z-20">
+      {/* Floating Header / Toolbar */}
+      <header className="flex items-center justify-between px-3 py-1.5 bg-slate-900 border-b border-slate-800 z-30 shadow-md">
         <div className="flex items-center gap-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
+          <div className={`w-2.5 h-2.5 rounded-full ${isConnected ? 'bg-emerald-500' : isConnecting ? 'bg-amber-500 animate-pulse' : 'bg-slate-600'}`} />
           <span className="text-xs font-semibold tracking-wider uppercase text-slate-200">LocalDesk</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">M2 Input</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">M3 PWA</span>
         </div>
 
         {/* Stats */}
@@ -450,7 +554,6 @@ export default function App() {
           <span className="hidden lg:inline">Res: <strong className="text-slate-200">{stats.resolution}</strong></span>
         </div>
 
-        {/* Mode & Connect buttons */}
         <div className="flex items-center gap-1.5">
           {isConnected && (
             <button
@@ -464,25 +567,26 @@ export default function App() {
           {isConnected ? (
             <button
               onClick={disconnect}
-              className="px-2.5 py-1 text-[11px] font-medium rounded bg-rose-600 hover:bg-rose-500 text-white transition"
+              className="px-2.5 py-1 text-[11px] font-medium rounded bg-rose-600 hover:bg-rose-500 text-white transition active:scale-95"
             >
               Disconnect
             </button>
           ) : (
-            <button
-              onClick={connect}
-              disabled={isConnecting}
-              className="px-3 py-1 text-[11px] font-medium rounded bg-emerald-600 hover:bg-emerald-500 text-white transition disabled:opacity-50"
-            >
-              {isConnecting ? 'Connecting...' : 'Connect'}
-            </button>
+            deviceToken && (
+              <button
+                onClick={() => connect()}
+                disabled={isConnecting}
+                className="px-3 py-1 text-[11px] font-medium rounded bg-emerald-600 hover:bg-emerald-500 text-white transition disabled:opacity-50 active:scale-95"
+              >
+                {isConnecting ? 'Connecting...' : 'Connect'}
+              </button>
+            )
           )}
         </div>
       </header>
 
-      {/* Main Remote Display Area */}
+      {/* Main Remote View or Pairing Dialog */}
       <main
-        ref={containerRef}
         onContextMenu={(e) => e.preventDefault()}
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
@@ -501,28 +605,95 @@ export default function App() {
           className="w-full h-full object-contain pointer-events-none"
         />
 
-        {!isConnected && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-xs p-6 text-center cursor-default">
-            <div className="max-w-md p-6 rounded-xl border border-slate-800 bg-slate-900/95 shadow-2xl">
-              <h2 className="text-lg font-semibold text-slate-100 mb-2">Remote Desktop Session</h2>
+        {/* Pairing Screen when disconnected & not paired */}
+        {!isConnected && !deviceToken && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/90 backdrop-blur-md p-6 text-center cursor-default z-20">
+            <div className="max-w-sm w-full p-6 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-2xl">
+              <div className="w-12 h-12 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center mx-auto mb-3 text-2xl">
+                🖥️
+              </div>
+              <h2 className="text-base font-semibold text-slate-100 mb-1">Pair With Windows Host</h2>
               <p className="text-xs text-slate-400 mb-5">
-                Low-latency video stream and direct touch / trackpad control over WebRTC.
+                Enter the 8-character code displayed on the Windows host console.
               </p>
-              <button
-                onClick={connect}
-                disabled={isConnecting}
-                className="w-full py-2 px-4 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-500 text-white shadow transition disabled:opacity-50"
-              >
-                {isConnecting ? 'Connecting WebRTC...' : 'Start Session'}
-              </button>
+
+              <form onSubmit={handlePairSubmit} className="space-y-3">
+                <div>
+                  <input
+                    type="text"
+                    value={pairingCode}
+                    onChange={(e) => setPairingCode(e.target.value.toUpperCase())}
+                    placeholder="ABCD-1234"
+                    maxLength={9}
+                    autoFocus
+                    className="w-full text-center text-xl font-mono tracking-widest px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-hidden focus:border-blue-500 uppercase placeholder:text-slate-600"
+                  />
+                </div>
+
+                <div>
+                  <input
+                    type="text"
+                    value={deviceName}
+                    onChange={(e) => setDeviceName(e.target.value)}
+                    placeholder="Device name (e.g. iPad Air)"
+                    className="w-full text-xs text-center px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 focus:outline-hidden focus:border-slate-700 placeholder:text-slate-600"
+                  />
+                </div>
+
+                {pairingError && (
+                  <div className="p-2 rounded bg-rose-950/60 border border-rose-800/60 text-rose-300 text-[11px] leading-tight">
+                    {pairingError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isConnecting || !pairingCode.trim()}
+                  className="w-full py-2.5 px-4 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-900/20 transition disabled:opacity-50 active:scale-98"
+                >
+                  {isConnecting ? 'Authenticating...' : 'Pair & Connect'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Reconnect prompt if already paired */}
+        {!isConnected && deviceToken && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-xs p-6 text-center cursor-default z-20">
+            <div className="max-w-sm w-full p-6 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-2xl">
+              <div className="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto mb-2 text-xl text-emerald-400">
+                ✓
+              </div>
+              <h2 className="text-base font-semibold text-slate-100 mb-1">Paired Device</h2>
+              <p className="text-xs text-slate-400 mb-5">
+                Ready to resume session with Windows 11 host.
+              </p>
+
+              <div className="space-y-2">
+                <button
+                  onClick={() => connect()}
+                  disabled={isConnecting}
+                  className="w-full py-2.5 px-4 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow transition disabled:opacity-50 active:scale-98"
+                >
+                  {isConnecting ? 'Connecting WebRTC...' : 'Start Session'}
+                </button>
+
+                <button
+                  onClick={forgetDevice}
+                  className="w-full py-1.5 px-4 text-[11px] text-slate-400 hover:text-rose-400 transition"
+                >
+                  Unpair / Forget Device
+                </button>
+              </div>
             </div>
           </div>
         )}
       </main>
 
-      {/* On-screen modifier key toolbar (ideal for iPad) */}
-      {isConnected && (
-        <div className="bg-slate-900 border-t border-slate-800 p-1 flex items-center justify-between text-xs overflow-x-auto z-20">
+      {/* On-Screen Modifier Keys Bar */}
+      {isConnected && showModifiers && (
+        <div className="bg-slate-900 border-t border-slate-800 px-2 py-1 flex items-center justify-between text-xs overflow-x-auto z-20">
           <div className="flex items-center gap-1">
             <button onClick={() => sendKeyCombo('Escape')} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-mono text-[11px]">Esc</button>
             <button onClick={() => sendKeyCombo('Tab')} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-mono text-[11px]">Tab</button>
@@ -538,21 +709,33 @@ export default function App() {
             <button onClick={() => sendShortcut('ControlLeft', 'KeyA')} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-mono text-[11px]">Ctrl+A</button>
           </div>
 
-          <button
-            onClick={() => setShowToolbar((v) => !v)}
-            className="px-2 py-1 text-[11px] text-slate-400 hover:text-slate-200"
-          >
-            {showToolbar ? 'Hide Log ▼' : 'Show Log ▲'}
-          </button>
+          <div className="flex items-center gap-2 pl-2">
+            <button
+              onClick={() => setShowToolbar((v) => !v)}
+              className="px-2 py-1 text-[11px] text-slate-400 hover:text-slate-200"
+            >
+              {showToolbar ? 'Hide Log' : 'Logs'}
+            </button>
+          </div>
         </div>
+      )}
+
+      {/* Floating Pill Handle to toggle toolbar */}
+      {isConnected && (
+        <button
+          onClick={() => setShowModifiers((v) => !v)}
+          className="absolute bottom-1 right-2 z-30 px-2 py-0.5 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-400 backdrop-blur-xs opacity-70 hover:opacity-100 transition"
+        >
+          {showModifiers ? 'Hide Keys' : 'Show Keys'}
+        </button>
       )}
 
       {/* Diagnostics Drawer */}
       {showToolbar && (
-        <footer className="h-24 bg-slate-950 border-t border-slate-850 flex flex-col text-[11px] font-mono">
+        <footer className="h-24 bg-slate-950 border-t border-slate-850 flex flex-col text-[11px] font-mono z-20">
           <div className="flex-1 p-1.5 overflow-y-auto space-y-0.5 text-slate-400">
             {logs.length === 0 ? (
-              <div className="text-slate-600 italic">No events logged yet. Press Connect to test.</div>
+              <div className="text-slate-600 italic">No events logged yet.</div>
             ) : (
               logs.map((log, i) => (
                 <div key={i} className="leading-tight hover:text-slate-200">

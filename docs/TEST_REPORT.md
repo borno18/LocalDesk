@@ -2,20 +2,24 @@
 
 ## Test Runs
 
-### Run 2026-10-31 (M2 Remote Input & WebRTC DataChannel Verification)
-- **Host Tests**: 6 passed, 0 failed (`LocalDesk.Host.Tests`)
+### Run 2026-10-31 (M3 Daily-Use Client & Pairing Flow Verification)
+- **Host Tests**: 8 passed, 0 failed (`LocalDesk.Host.Tests`)
   - `TestLanIpDiscovery`: Verified LAN IPv4 discovery (`<host-lan-ip>`).
   - `TestDisplayEnumeration`: Verified DXGI display discovery (`\\.\DISPLAY1`, Primary: true).
-  - `TestCoordinateMapping`: Verified normalized coordinate mapping [0.0, 1.0] to screen pixels, including edge cases and clamping protection.
-  - `TestInputProtocolValidation`: Verified parsing and dispatching of pointer movement, clicks, scrolling, and keyboard events; verified payload size limit (1024 bytes) and malformed JSON safety.
-  - `TestCaptureServiceLifecycle`: Verified `CaptureService` instantiation, staging texture allocation, and graceful handling of display states.
-  - `TestFFmpeg8InitAndEncode`: Verified H.264 Constrained Baseline encoding with FFmpeg 8.x.
-- **Frontend Build**: Passed (`web@0.0.0 build` via Vite + TypeScript, 0 errors, 106 ms).
-- **WebRTC DataChannel**:
-  - Attached DataChannel handler in `WebRtcManager` on host.
-  - Configured ordered low-latency input channel (`input`) in client.
-  - Implemented Direct Touch and Virtual Trackpad control modes.
-  - Implemented on-screen modifier bar for iPad (Ctrl, Alt, Shift, Win, Esc, Tab, Enter, Backspace, shortcuts).
+  - `TestPairingCodeGenerationAndVerification`: Verified 8-character cryptographic random code generation (`XXXX-XXXX`), 5-attempt limit, 256-bit device token issuance, and one-time code invalidation.
+  - `TestSessionManagerAuthorization`: Verified session authentication with issued device tokens and session cleanup/revocation.
+  - `TestCoordinateMapping`: Verified normalized coordinate mapping and bounds clamping.
+  - `TestInputProtocolValidation`: Verified protocol JSON parsing, dispatching, and security constraints.
+  - `TestCaptureServiceLifecycle`: Verified `CaptureService` instantiation and resilience.
+  - `TestFFmpeg8InitAndEncode`: Verified H.264 frame encoding.
+- **Frontend Build**: Passed (`web@0.0.0 build` via Vite + TypeScript, 0 errors, 111 ms).
+- **PWA Configuration**:
+  - `web/public/manifest.webmanifest` created with standalone landscape mode.
+  - iOS apple-touch-icon and `apple-mobile-web-app-capable` configured.
+- **Pairing & Daily UX**:
+  - Unpaired devices see pairing screen requiring the host console code.
+  - Paired devices store token in `localStorage` for instant 1-tap re-connection.
+  - Floating collapsible header and modifier toolbar.
 
 ## Test Infrastructure
 
@@ -30,4 +34,4 @@
 - Location: `web/`
 
 ### Status
-- M2 automated checks: 100% PASS
+- M3 automated checks: 100% PASS

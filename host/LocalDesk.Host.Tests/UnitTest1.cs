@@ -1,5 +1,6 @@
 using LocalDesk.Host.Capture;
 using LocalDesk.Host.Input;
+using LocalDesk.Host.Security;
 using LocalDesk.Host.Server;
 using LocalDesk.Host.Streaming;
 using SIPSorceryMedia.Abstractions;
@@ -39,6 +40,61 @@ public class HostIntegrationTests
     }
 
     [Fact]
+    public void TestPairingCodeGenerationAndVerification()
+    {
+        var pairing = new PairingService();
+        var code = pairing.CurrentCode;
+        _output.WriteLine($"Generated code: {code}");
+
+        Assert.Equal(9, code.Length); // XXXX-XXXX (8 chars + 1 hyphen)
+        Assert.Contains("-", code);
+
+        // Test invalid attempt
+        var badRes = pairing.TryPair("WRONG-CODE", "iPad");
+        Assert.False(badRes.Success);
+        Assert.Null(badRes.DeviceToken);
+
+        // Test valid pairing attempt
+        var goodRes = pairing.TryPair(code, "iPad Air 11");
+        Assert.True(goodRes.Success);
+        Assert.NotNull(goodRes.DeviceToken);
+        Assert.Equal(64, goodRes.DeviceToken!.Length); // 256-bit hex token = 64 chars
+
+        // Verify token validity
+        Assert.True(pairing.IsTokenValid(goodRes.DeviceToken));
+        Assert.False(pairing.IsTokenValid("random-token"));
+
+        // Verify code is invalidated after successful pair
+        var reuseRes = pairing.TryPair(code, "iPad");
+        Assert.False(reuseRes.Success);
+    }
+
+    [Fact]
+    public void TestSessionManagerAuthorization()
+    {
+        var pairing = new PairingService();
+        var sessionMgr = new SessionManager(pairing);
+
+        var code = pairing.CurrentCode;
+        var pairRes = pairing.TryPair(code, "iPad");
+        Assert.True(pairRes.Success);
+
+        // Test session authorization
+        bool authed = sessionMgr.AuthorizeSession("client1", pairRes.DeviceToken);
+        Assert.True(authed);
+        Assert.True(sessionMgr.IsSessionAuthorized("client1"));
+        Assert.False(sessionMgr.IsSessionAuthorized("client2"));
+
+        // Test session cleanup
+        sessionMgr.EndSession("client1");
+        Assert.False(sessionMgr.IsSessionAuthorized("client1"));
+
+        // Test token revocation
+        pairing.RevokeToken(pairRes.DeviceToken!);
+        Assert.False(pairing.IsTokenValid(pairRes.DeviceToken));
+    }
+
+    [Fact]
     public void TestCoordinateMapping()
     {
         int screenW = 1920;
@@ -53,7 +109,6 @@ public class HostIntegrationTests
         var max = CoordinateMapper.ToScreenCoordinates(1.0, 1.0, screenW, screenH);
         Assert.Equal((screenW - 1, screenH - 1), max);
 
-        // Clamping check for out-of-bounds coordinates
         var underflow = CoordinateMapper.ToScreenCoordinates(-0.5, -0.2, screenW, screenH);
         Assert.Equal((0, 0), underflow);
 
@@ -67,7 +122,6 @@ public class HostIntegrationTests
         var service = new InputService(1920, 1080);
         var protocol = new InputProtocol(service);
 
-        // Valid messages should process without error
         protocol.ProcessMessage("{\"type\":\"pointer.move\",\"x\":0.5,\"y\":0.5}");
         protocol.ProcessMessage("{\"type\":\"pointer.button\",\"button\":\"left\",\"state\":\"down\"}");
         protocol.ProcessMessage("{\"type\":\"pointer.button\",\"button\":\"left\",\"state\":\"up\"}");
@@ -75,12 +129,10 @@ public class HostIntegrationTests
         protocol.ProcessMessage("{\"type\":\"keyboard.key\",\"code\":\"KeyA\",\"state\":\"down\"}");
         protocol.ProcessMessage("{\"type\":\"keyboard.key\",\"code\":\"KeyA\",\"state\":\"up\"}");
 
-        // Malformed messages should be safely ignored
         protocol.ProcessMessage("");
         protocol.ProcessMessage("invalid json");
         protocol.ProcessMessage("{\"unknown\":\"format\"}");
 
-        // Oversized payload (>1024 bytes) should be rejected immediately
         var oversized = "{\"type\":\"pointer.move\",\"payload\":\"" + new string('A', 2000) + "\"}";
         protocol.ProcessMessage(oversized);
     }

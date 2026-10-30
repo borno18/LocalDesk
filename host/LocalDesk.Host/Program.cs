@@ -5,6 +5,7 @@ using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using LocalDesk.Host.Security;
 using LocalDesk.Host.Server;
 using LocalDesk.Host.Streaming;
 
@@ -20,14 +21,18 @@ public class Program
         Console.WriteLine("╚══════════════════════════════════════╝");
         Console.WriteLine();
 
+        var pairingService = new PairingService();
+        var sessionManager = new SessionManager(pairingService);
+
         // Discover LAN IP
         var lanIp = NetworkHelper.GetLanIPAddress();
         var port = 5443;
         var bindAddress = IPAddress.Any; // Bind to all interfaces for now
 
-        Console.WriteLine($"  LAN IP:  {lanIp}");
-        Console.WriteLine($"  Port:    {port}");
-        Console.WriteLine($"  URL:     https://{lanIp}:{port}");
+        Console.WriteLine($"  LAN IP:        {lanIp}");
+        Console.WriteLine($"  Port:          {port}");
+        Console.WriteLine($"  URL:           https://{lanIp}:{port}");
+        Console.WriteLine($"  Pairing Code:  {pairingService.CurrentCode} (valid for 5 mins)");
         Console.WriteLine();
 
         var builder = WebApplication.CreateBuilder(args);
@@ -42,6 +47,8 @@ public class Program
         });
 
         // Add services
+        builder.Services.AddSingleton(pairingService);
+        builder.Services.AddSingleton(sessionManager);
         builder.Services.AddSingleton<WebRtcManager>();
 
         // Configure CORS for development
@@ -93,7 +100,11 @@ public class Program
         }
 
         // WebSocket signaling endpoint
-        app.Map("/signal", async (HttpContext context, WebRtcManager rtcManager) =>
+        app.Map("/signal", async (
+            HttpContext context,
+            WebRtcManager rtcManager,
+            PairingService pService,
+            SessionManager sManager) =>
         {
             if (!context.WebSockets.IsWebSocketRequest)
             {
@@ -109,7 +120,7 @@ public class Program
 
             try
             {
-                await SignalingHandler.HandleConnection(ws, clientId, rtcManager);
+                await SignalingHandler.HandleConnection(ws, clientId, rtcManager, pService, sManager);
             }
             catch (WebSocketException)
             {
@@ -121,6 +132,7 @@ public class Program
             }
             finally
             {
+                sManager.EndSession(clientId);
                 rtcManager.RemoveSession(clientId);
                 Console.WriteLine($"  [Signal] Client {clientId} cleaned up");
             }
@@ -129,13 +141,22 @@ public class Program
         // Displays endpoint
         app.MapGet("/api/displays", () => Results.Json(LocalDesk.Host.Capture.DisplayManager.GetDisplays()));
 
+        // Active pairing code endpoint (for tray UI)
+        app.MapGet("/api/pairing/code", (PairingService pService) => Results.Json(new
+        {
+            code = pService.CurrentCode,
+            devices = pService.ApprovedDeviceCount
+        }));
+
         // Health check endpoint
-        app.MapGet("/health", () => Results.Json(new
+        app.MapGet("/health", (PairingService pService, SessionManager sManager) => Results.Json(new
         {
             status = "ok",
             version = "0.1.0",
-            milestone = "M0",
+            milestone = "M3",
             lanIp = lanIp,
+            activeSessions = sManager.ActiveSessionCount,
+            approvedDevices = pService.ApprovedDeviceCount,
             uptime = Environment.TickCount64 / 1000
         }));
 

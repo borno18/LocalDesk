@@ -7,7 +7,7 @@
 | M0 | Foundation | Repo, tooling, WebRTC feasibility | 🔄 In Progress | Week 1 |
 | M1 | Video Streaming | Desktop capture → iPad | 🔄 Completed | Week 2–3 |
 | M2 | Remote Input | Touch, keyboard, pointer | 🔄 Completed | Week 3–4 |
-| M3 | Daily-Use Client | PWA, pairing, UX polish | ⬜ Pending | Week 5–6 |
+| M3 | Daily-Use Client | PWA, pairing, UX polish | 🔄 Completed | Week 5–6 |
 | M4 | Performance | NVENC, 60 FPS, adaptive | ⬜ Pending | Week 7–8 |
 | M5 | Extended Features | Audio, clipboard, files | ⬜ Pending | Week 9–10 |
 | M6 | Release | Security, packaging, docs | ⬜ Pending | Week 11–12 |
@@ -72,13 +72,13 @@
 ## M3 — Daily-Use Client
 
 ### Tasks
-- [ ] Build connection/pairing screen
-- [ ] Implement secure pairing flow
-- [ ] Add session management and device approval
-- [ ] Build floating toolbar
-- [ ] Add reconnection handling
-- [ ] PWA manifest and service worker
-- [ ] Dark theme polish
+- [x] Build connection/pairing screen
+- [x] Implement secure pairing flow
+- [x] Add session management and device approval
+- [x] Build floating toolbar
+- [x] Add reconnection handling
+- [x] PWA manifest and service worker
+- [x] Dark theme polish
 
 ### Acceptance Criteria
 - End-to-end flow: launch host → open URL → pair → use desktop
