@@ -3,17 +3,28 @@
   "short_name": "LocalDesk",
   "description": "Low-latency LAN remote desktop control for iPad",
   "start_url": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "background_color": "#020617",
   "theme_color": "#0f172a",
-  "orientation": "landscape",
+  "orientation": "any",
   "icons": [
     {
-      "src": "/favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
     }
+  ],
+  "id": "/",
+  "scope": "/",
+  "display_override": [
+    "fullscreen",
+    "standalone"
   ]
 }
-

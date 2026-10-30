@@ -129,6 +129,7 @@ public class HostIntegrationTests
 
         protocol.ProcessMessage("");
         protocol.ProcessMessage("invalid json");
+        protocol.Release("local");
     }
 
     [Fact]

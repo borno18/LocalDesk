@@ -11,10 +11,31 @@
 | **M4** | Performance (NVENC 60 FPS, Quality Presets, Displays) | **COMPLETE** |
 | **M5** | Audio & Convenience (WASAPI, Opus, Clipboard, Tray) | **COMPLETE** |
 | **M6** | Security, Packaging & Reliability | **COMPLETE** |
+| **M7** | iPad external display, native touch and fullscreen | **IMPLEMENTED; DEVICE ACCEPTANCE PENDING** |
 
 ---
 
-## Current Milestone: M6 — Security, Packaging, Reliability (COMPLETE)
+## Current Milestone: M7 — iPad external display and native touch
+
+Implementation is ready for device acceptance. The existing M0–M6 streaming,
+pairing and input pipeline is reused.
+
+- [x] Authenticated Extend to iPad / View main screen controls and installed
+  Virtual Display Driver detection, setup script, errors and prior topology restoration.
+- [x] Monitor identity across adapters; desktop offsets; aspect-preserving capture;
+  explicitly logged GDI compatibility capture for indirect outputs.
+- [x] Native Windows touch contact protocol (up to ten fingers), stationary
+  frames, ownership, validation, heartbeats, watchdog and cancellation.
+- [x] Unicode software keyboard, existing mouse/trackpad compatibility, iPad
+  fullscreen/immersive controls, Home Screen guidance, PNG icons and safe areas.
+- [x] Automated host/frontend checks, local API smoke test and browser UI fixture.
+- [ ] **UNVERIFIED**: supported virtual driver installation/capture and Windows
+  touch behavior through a physical iPad, including mixed DPI and performance.
+- [ ] **UNVERIFIED**: Safari/Home Screen fullscreen and software keyboard/IME.
+
+Acceptance steps and runtime requirements: [IPAD_DISPLAY.md](IPAD_DISPLAY.md).
+
+## M6 — Security, Packaging, Reliability (COMPLETE)
 
 ### Completed
 - [x] Threat model review and STRIDE analysis documented in `docs/SECURITY_REVIEW.md`
@@ -30,7 +51,7 @@
 
 ---
 
-## Project Status: Production MVP Ready
+## Base MVP Status: M0–M6 complete; M7 device acceptance pending
 
 LocalDesk core development is complete across all milestones (M0–M6).
 All acceptance criteria specified in the Master Prompt have been fulfilled.

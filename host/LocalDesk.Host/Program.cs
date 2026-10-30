@@ -16,6 +16,9 @@ public class Program
 {
     public static async Task Main(string[] args)
     {
+        // Capture and injected touch must use physical pixels on mixed-DPI desktops.
+        if (!System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2))
+            Console.WriteLine("  [Display] DPI awareness was already configured by the process host.");
         Console.WriteLine("╔══════════════════════════════════════╗");
         Console.WriteLine("║         LocalDesk Host v0.1          ║");
         Console.WriteLine("║     LAN Remote Desktop for iPad      ║");
@@ -25,9 +28,12 @@ public class Program
         var pairingService = new PairingService();
         var sessionManager = new SessionManager(pairingService);
 
+        var builder = WebApplication.CreateBuilder(args);
+
         // Discover LAN IP
         var lanIp = NetworkHelper.GetLanIPAddress();
-        var port = 5443;
+        var port = builder.Configuration.GetValue("LocalDesk:Port", 5443);
+        if (port is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         var bindAddress = IPAddress.Any; // Bind to all interfaces for now
 
         Console.WriteLine($"  LAN IP:        {lanIp}");
@@ -35,8 +41,6 @@ public class Program
         Console.WriteLine($"  URL:           https://{lanIp}:{port}");
         Console.WriteLine($"  Pairing Code:  {pairingService.CurrentCode} (valid for 5 mins)");
         Console.WriteLine();
-
-        var builder = WebApplication.CreateBuilder(args);
 
         // Configure Kestrel for HTTPS
         builder.WebHost.ConfigureKestrel(options =>
@@ -71,6 +75,19 @@ public class Program
         var app = builder.Build();
 
         app.UseCors();
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/api/settings"))
+            {
+                var auth = context.Request.Headers.Authorization.ToString();
+                if (!auth.StartsWith("Bearer ", StringComparison.Ordinal) || !pairingService.IsTokenValid(auth[7..]))
+                {
+                    context.Response.StatusCode = 401;
+                    return;
+                }
+            }
+            await next();
+        });
         app.UseWebSockets(new WebSocketOptions
         {
             KeepAliveInterval = TimeSpan.FromSeconds(30)
@@ -86,10 +103,10 @@ public class Program
         });
 
         // Determine web app dist path
-        var distPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web/dist"));
+        var distPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "web/dist"));
         if (!Directory.Exists(distPath))
         {
-            distPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "web/dist"));
+            distPath = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "../../web/dist"));
         }
 
         if (Directory.Exists(distPath))
@@ -152,11 +169,33 @@ public class Program
         app.MapGet("/api/displays", () => Results.Json(LocalDesk.Host.Capture.DisplayManager.GetDisplays()));
 
         // Active pairing code endpoint (for tray UI)
-        app.MapGet("/api/pairing/code", (PairingService pService) => Results.Json(new
+        app.MapGet("/api/pairing/code", (HttpContext context, PairingService pService) =>
         {
-            code = pService.CurrentCode,
-            devices = pService.ApprovedDeviceCount
+            if (context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote) ||
+                context.Request.Headers.ContainsKey("Origin"))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Results.Json(new { code = pService.CurrentCode, devices = pService.ApprovedDeviceCount });
+        });
+
+        app.MapGet("/api/display-mode", (WebRtcManager rtc) => Results.Json(new {
+            mode = rtc.DisplayMode,
+            driverInstalled = LocalDesk.Host.Capture.DisplayManager.HasVirtualDriver()
         }));
+
+        app.MapPost("/api/settings/display-mode", async (HttpContext context, WebRtcManager rtc, SessionManager sessions, DisplayModeRequest req) =>
+        {
+            var auth = context.Request.Headers.Authorization.ToString();
+            var clientId = sessions.GetAuthorizedClientId(auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth[7..] : null);
+            if (clientId == null) return Results.Unauthorized();
+            try
+            {
+                var display = await rtc.SetDisplayModeAsync(clientId, req.Mode, context.RequestAborted);
+                return Results.Ok(new { mode = rtc.DisplayMode, display, displays = LocalDesk.Host.Capture.DisplayManager.GetDisplays() });
+            }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            { return Results.Conflict(new { error = ex.Message }); }
+        });
 
         // Dynamic performance and display controls
         app.MapPost("/api/settings/profile", (WebRtcManager rtc, ProfileRequest req) =>
@@ -167,8 +206,12 @@ public class Program
 
         app.MapPost("/api/settings/display", (WebRtcManager rtc, DisplayRequest req) =>
         {
-            rtc.SwitchDisplay(req.DisplayIndex);
-            return Results.Ok(new { status = "ok", displayIndex = req.DisplayIndex });
+            try
+            {
+                rtc.SwitchDisplay(req.DisplayIndex);
+                return Results.Ok(new { status = "ok", displayIndex = req.DisplayIndex });
+            }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         });
 
         app.MapPost("/api/settings/audio/mute", (WebRtcManager rtc, AudioMuteRequest req) =>
@@ -215,6 +258,7 @@ public class Program
 }
 
 public record ProfileRequest(string Profile);
+public record DisplayModeRequest(string Mode);
 public record DisplayRequest(int DisplayIndex);
 public record AudioMuteRequest(bool Muted);
 public record RevokeRequest(string Token);

@@ -1,2 +1,16 @@
 @import "tailwindcss";
 
+
+html, body, #root { width: 100%; height: 100%; margin: 0; overscroll-behavior: none; }
+.localdesk-app { height: 100dvh; height: var(--app-height, 100dvh); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.localdesk-app :is(button, select) { min-height: 44px; flex-shrink: 0; }
+.localdesk-app :is(button, select, input, textarea):focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+.app-header { gap: 8px; }
+.app-header > div:last-child { flex-wrap: wrap; }
+.controls-handle { top: 8px; right: 8px; min-width: 88px; }
+.keyboard-parked { position: fixed; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.keyboard-bar { flex-shrink: 0; }
+.setup-panel { max-height: calc(100% - 24px); touch-action: pan-y; user-select: text; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.app-header :is(button, select) { font-size: 13px; }

@@ -60,6 +60,9 @@ public class SessionManager
         return _activeSessions.ContainsKey(clientId);
     }
 
+    public string? GetAuthorizedClientId(string? token) => _pairingService.IsTokenValid(token)
+        ? _activeSessions.Values.FirstOrDefault(s => s.DeviceToken == token)?.ClientId : null;
+
     public int ActiveSessionCount => _activeSessions.Count;
 }
 

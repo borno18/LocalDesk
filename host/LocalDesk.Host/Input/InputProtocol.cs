@@ -8,20 +8,48 @@ namespace LocalDesk.Host.Input;
 /// </summary>
 public class InputProtocol
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
-
     private readonly InputService _inputService;
+    private readonly TouchInjectionService? _touch;
+    private readonly object _sync = new();
+    private readonly Dictionary<string, HashSet<string>> _keys = new();
+    private readonly Dictionary<string, HashSet<string>> _buttons = new();
     public event Action<string>? OnReplyMessage;
-
-    public InputProtocol(InputService inputService)
+    public event Action<string, string>? OnClientReply;
+    private void Reply(string clientId, string json)
     {
-        _inputService = inputService;
+        OnReplyMessage?.Invoke(json);
+        OnClientReply?.Invoke(clientId, json);
     }
 
-    public void ProcessMessage(string json)
+    public InputProtocol(InputService inputService, TouchInjectionService? touch = null)
+    {
+        _inputService = inputService;
+        _touch = touch;
+    }
+
+    public void Release(string clientId)
+    {
+        lock (_sync)
+        {
+            _touch?.Cancel(clientId);
+            if (_keys.Remove(clientId, out var keys)) foreach (var key in keys) _inputService.SendKey(key, "up");
+            if (_buttons.Remove(clientId, out var buttons)) foreach (var button in buttons) _inputService.SendMouseButton(button, "up");
+        }
+    }
+
+    private static void Track(Dictionary<string, HashSet<string>> states, string clientId, string value, string state)
+    {
+        if (!states.TryGetValue(clientId, out var held)) states[clientId] = held = new();
+        if (state == "down") held.Add(value);
+        else held.Remove(value);
+    }
+
+    public void ProcessMessage(string json, string clientId = "local")
+    {
+        lock (_sync) ProcessCore(json, clientId);
+    }
+
+    private void ProcessCore(string json, string clientId)
     {
         if (string.IsNullOrWhiteSpace(json) || json.Length > 65536)
             return;
@@ -34,9 +62,34 @@ public class InputProtocol
                 return;
 
             var type = typeProp.GetString();
+            if (type != "clipboard.set" && json.Length > 1024) return;
 
             switch (type)
             {
+                case "touch.contact":
+                    if (_touch != null && root.TryGetProperty("id", out var idProp) && idProp.TryGetUInt32(out uint id) &&
+                        root.TryGetProperty("x", out var tx) && tx.TryGetDouble(out double touchX) &&
+                        root.TryGetProperty("y", out var ty) && ty.TryGetDouble(out double touchY) &&
+                        root.TryGetProperty("state", out var ts) && ts.ValueKind == JsonValueKind.String)
+                    {
+                        if (!_touch.Contact(clientId, id, touchX, touchY, ts.GetString()!))
+                            Reply(clientId, JsonSerializer.Serialize(new { type = "input.error", message = _touch.LastError }));
+                    }
+                    break;
+                case "touch.keepalive":
+                    _touch?.KeepAlive(clientId);
+                    break;
+                case "input.release":
+                    Release(clientId);
+                    break;
+                case "keyboard.text":
+                    if (root.TryGetProperty("text", out var textValue) && textValue.ValueKind == JsonValueKind.String)
+                    {
+                        var value = textValue.GetString()!;
+                        if (value.Length <= 1024 && !_inputService.SendText(value))
+                            Reply(clientId, JsonSerializer.Serialize(new { type = "input.error", message = "Windows could not enter text in this application" }));
+                    }
+                    break;
                 case "pointer.move":
                     if (root.TryGetProperty("x", out var xProp) && root.TryGetProperty("y", out var yProp))
                     {
@@ -51,8 +104,9 @@ public class InputProtocol
                     {
                         string? button = btnProp.GetString();
                         string? state = stateProp.GetString();
-                        if (button != null && state != null)
+                        if (button is "left" or "right" or "middle" && state is "down" or "up")
                         {
+                            Track(_buttons, clientId, button, state);
                             _inputService.SendMouseButton(button, state);
                         }
                     }
@@ -69,8 +123,9 @@ public class InputProtocol
                     {
                         string? code = codeProp.GetString();
                         string? state = keyStateProp.GetString();
-                        if (code != null && state != null)
+                        if (code != null && code.Length <= 32 && state is "down" or "up")
                         {
+                            Track(_keys, clientId, code, state);
                             _inputService.SendKey(code, state);
                         }
                     }
@@ -94,7 +149,7 @@ public class InputProtocol
                         type = "clipboard.data",
                         text = clipText
                     });
-                    OnReplyMessage?.Invoke(replyJson);
+                    Reply(clientId, replyJson);
                     break;
             }
         }

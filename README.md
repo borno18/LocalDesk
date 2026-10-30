@@ -116,3 +116,14 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1
 ## 📄 License
 
 Private — All rights reserved.
+
+
+### iPad external display, native touch and fullscreen (M7)
+
+Implementation and a separate `release/LocalDesk-win-x64-ipad/` package are ready.
+Install/enable the supported Windows Virtual Display Driver, start the new build
+after exiting the old host, then select **Extend to iPad** and **Native touch**.
+For an app-like fullscreen window, use Safari **Share > Add to Home Screen** and
+open LocalDesk from that icon. **Fullscreen**, **Hide controls** and **Keyboard**
+are available in-session. Physical iPad/driver acceptance remains **UNVERIFIED**.
+See [setup, limitations and exact acceptance steps](docs/IPAD_DISPLAY.md).

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { NativeTouchController, videoCoordinates } from './remoteInput';
 
 interface StatsState {
   fps: string;
@@ -9,13 +10,23 @@ interface StatsState {
   framesDecoded: number;
 }
 
-type ControlMode = 'touch' | 'trackpad';
+type ControlMode = 'touch' | 'mouse' | 'trackpad';
+interface DisplayInfo { index: number; name: string; width: number; height: number; isPrimary: boolean; isVirtual: boolean; description: string }
 
 export default function App() {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => localStorage.getItem('localdesk_token'));
   const [quality, setQuality] = useState('balanced');
-  const [displays, setDisplays] = useState<Array<{ index: number; name: string; width: number; height: number; isPrimary: boolean }>>([]);
+  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [selectedDisplay, setSelectedDisplay] = useState(0);
+  const [displayMode, setDisplayMode] = useState<'mirror' | 'extend'>('mirror');
+  const [displayBusy, setDisplayBusy] = useState(false);
+  const [displayError, setDisplayError] = useState<string | null>(null);
+  const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [immersive, setImmersive] = useState(false);
+  const [showKeyboard, setShowKeyboard] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const appRef = useRef<HTMLDivElement>(null);
+  const keyboardRef = useRef<HTMLTextAreaElement>(null);
 
   // Fetch available displays from host
   useEffect(() => {
@@ -26,13 +37,14 @@ export default function App() {
   }, []);
 
   const changeQuality = async (newQuality: string) => {
-    setQuality(newQuality);
     try {
-      await fetch('/api/settings/profile', {
+      const response = await fetch('/api/settings/profile', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
         body: JSON.stringify({ profile: newQuality }),
       });
+      if (!response.ok) throw new Error('Host rejected the quality setting. Reconnect and try again.');
+      setQuality(newQuality);
       addLog(`Quality profile switched to: ${newQuality}`);
     } catch (err) {
       addLog(`Failed to change profile: ${err}`);
@@ -40,15 +52,19 @@ export default function App() {
   };
 
   const changeDisplay = async (index: number) => {
-    setSelectedDisplay(index);
+    nativeTouchRef.current?.release();
     try {
-      await fetch('/api/settings/display', {
+      const response = await fetch('/api/settings/display', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
         body: JSON.stringify({ displayIndex: index }),
       });
+      if (!response.ok) throw new Error('Display is unavailable. Refresh the monitor list and try again.');
+      setSelectedDisplay(index);
+      setDisplayError(null);
       addLog(`Display switched to index: ${index}`);
     } catch (err) {
+      setDisplayError(String(err));
       addLog(`Failed to switch display: ${err}`);
     }
   };
@@ -114,7 +130,13 @@ export default function App() {
     }
   }, []);
 
+  const nativeTouchRef = useRef<NativeTouchController | null>(null);
+  if (!nativeTouchRef.current) nativeTouchRef.current = new NativeTouchController(sendInput);
+
   const disconnect = useCallback(() => {
+    nativeTouchRef.current?.release();
+    setImmersive(false);
+    setShowKeyboard(false);
     addLog('Disconnecting session...');
     if (statsTimerRef.current) {
       clearInterval(statsTimerRef.current);
@@ -140,6 +162,7 @@ export default function App() {
     }
     setIsConnected(false);
     setIsConnecting(false);
+    setDisplayMode('mirror');
     setStats((s) => ({
       ...s,
       fps: '0',
@@ -164,6 +187,10 @@ export default function App() {
     dc.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
+        if (msg.type === 'input.error') {
+          nativeTouchRef.current?.release();
+          setDisplayError(msg.message || 'Windows rejected the input. Try trackpad mode.');
+        }
         if (msg.type === 'clipboard.data') {
           if (msg.text) {
             navigator.clipboard?.writeText(msg.text).catch(() => {});
@@ -201,6 +228,7 @@ export default function App() {
     };
 
     pc.onconnectionstatechange = () => {
+      if (pcRef.current !== pc) return;
       const state = pc.connectionState;
       addLog(`WebRTC state: ${state}`);
       setStats((s) => ({ ...s, connectionState: state }));
@@ -241,7 +269,7 @@ export default function App() {
     }
   }, [addLog, disconnect]);
 
-  const connect = useCallback((tokenToUse?: string) => {
+  const connect = useCallback((tokenToUse?: string, pairRequest?: { code: string; deviceName: string }) => {
     disconnect();
     setIsConnecting(true);
     setPairingError(null);
@@ -257,7 +285,10 @@ export default function App() {
 
     ws.onopen = () => {
       addLog('Signaling channel established.');
-      if (activeToken) {
+      if (pairRequest) {
+        addLog('Submitting pairing request...');
+        ws.send(JSON.stringify({ type: 'pair', ...pairRequest }));
+      } else if (activeToken) {
         // Authenticate with existing token
         addLog('Authenticating with stored device token...');
         ws.send(JSON.stringify({ type: 'auth', token: activeToken }));
@@ -336,61 +367,21 @@ export default function App() {
     };
 
     ws.onclose = () => {
-      setIsConnecting(false);
+      if (wsRef.current === ws) disconnect();
     };
   }, [addLog, deviceName, deviceToken, disconnect, startWebRtcNegotiation]);
 
   const handlePairSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!pairingCode.trim()) return;
-
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      // Open WebSocket and send pair request
-      setIsConnecting(true);
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const host = window.location.host || 'localhost:5443';
-      const ws = new WebSocket(`${protocol}//${host}/signal`);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        addLog(`Submitting pairing code: ${pairingCode.trim()}...`);
-        ws.send(JSON.stringify({
-          type: 'pair',
-          code: pairingCode.trim(),
-          deviceName: deviceName.trim(),
-        }));
-      };
-
-      ws.onmessage = async (event) => {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'paired') {
-          addLog('Device paired successfully!');
-          const token = msg.token;
-          setDeviceToken(token);
-          localStorage.setItem('localdesk_token', token);
-          setPairingError(null);
-          startWebRtcNegotiation(ws);
-        } else if (msg.type === 'pair_error') {
-          setPairingError(msg.data);
-          setIsConnecting(false);
-        }
-      };
-
-      ws.onerror = () => setIsConnecting(false);
-    } else {
-      wsRef.current.send(JSON.stringify({
-        type: 'pair',
-        code: pairingCode.trim(),
-        deviceName: deviceName.trim(),
-      }));
-    }
+    connect(undefined, { code: pairingCode.trim(), deviceName: deviceName.trim() });
   };
 
   const forgetDevice = () => {
     if (deviceToken) {
       fetch('/api/pairing/revoke', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
         body: JSON.stringify({ token: deviceToken }),
       }).catch(() => {});
     }
@@ -452,11 +443,13 @@ export default function App() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F12' || (e.ctrlKey && e.key === 'r')) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       e.preventDefault();
       sendInput({ type: 'keyboard.key', code: e.code, state: 'down' });
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       e.preventDefault();
       sendInput({ type: 'keyboard.key', code: e.code, state: 'up' });
     };
@@ -471,31 +464,44 @@ export default function App() {
   }, [isConnected, sendInput]);
 
   // Touch and pointer tracking
-  const getNormalizedCoords = (clientX: number, clientY: number): { x: number; y: number } | null => {
+  const getNormalizedCoords = (clientX: number, clientY: number) => {
     const video = videoRef.current;
-    if (!video) return null;
-    const rect = video.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
-    return {
-      x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
-      y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
-    };
+    return video ? videoCoordinates(video.getBoundingClientRect(), video.videoWidth, video.videoHeight, clientX, clientY) : null;
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (e.pointerType === 'touch') return;
+    if (!isConnected) return;
     const coords = getNormalizedCoords(e.clientX, e.clientY);
-    if (coords) sendInput({ type: 'pointer.move', x: coords.x, y: coords.y });
+    if (!coords) return;
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      if (controlMode === 'touch') nativeTouchRef.current?.move(e.pointerId, coords);
+      return;
+    }
+    sendInput({ type: 'pointer.move', ...coords });
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType === 'touch') return;
+    if (!isConnected) return;
+    const coords = getNormalizedCoords(e.clientX, e.clientY);
+    if (!coords) return;
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      if (controlMode === 'touch' && nativeTouchRef.current?.down(e.pointerId, coords)) {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    sendInput({ type: 'pointer.move', ...coords });
     const buttonName = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
     sendInput({ type: 'pointer.button', button: buttonName, state: 'down' });
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
-    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      if (controlMode === 'touch') nativeTouchRef.current?.up(e.pointerId, e.type === 'pointercancel');
+      return;
+    }
     const buttonName = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
     sendInput({ type: 'pointer.button', button: buttonName, state: 'up' });
   };
@@ -506,6 +512,9 @@ export default function App() {
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (!isConnected || controlMode === 'touch') return;
+    if (touchStateRef.current.longPressTimer) clearTimeout(touchStateRef.current.longPressTimer);
+    if (touchStateRef.current.isDrag) sendInput({ type: 'pointer.button', button: 'left', state: 'up' });
     const touches = e.touches;
     const t0 = touches[0];
 
@@ -520,7 +529,7 @@ export default function App() {
       isDrag: false,
     };
 
-    if (touches.length === 1 && controlMode === 'touch') {
+    if (touches.length === 1 && controlMode === 'mouse') {
       const coords = getNormalizedCoords(t0.clientX, t0.clientY);
       if (coords) {
         sendInput({ type: 'pointer.move', x: coords.x, y: coords.y });
@@ -528,12 +537,14 @@ export default function App() {
           sendInput({ type: 'pointer.button', button: 'right', state: 'down' });
           window.setTimeout(() => sendInput({ type: 'pointer.button', button: 'right', state: 'up' }), 50);
           touchStateRef.current.longPressTimer = null;
+          touchStateRef.current.startTime = -Infinity;
         }, 500);
       }
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+    if (!isConnected || controlMode === 'touch') return;
     const touches = e.touches;
     const ts = touchStateRef.current;
 
@@ -547,11 +558,11 @@ export default function App() {
 
     if (touches.length === 1) {
       const t0 = touches[0];
-      if (controlMode === 'touch') {
+      if (controlMode === 'mouse') {
         const coords = getNormalizedCoords(t0.clientX, t0.clientY);
         if (coords) {
           sendInput({ type: 'pointer.move', x: coords.x, y: coords.y });
-          if (!ts.isDrag) {
+          if (!ts.isDrag && Math.hypot(t0.clientX - ts.startX, t0.clientY - ts.startY) > 8 && ts.startTime !== -Infinity) {
             ts.isDrag = true;
             sendInput({ type: 'pointer.button', button: 'left', state: 'down' });
           }
@@ -574,6 +585,7 @@ export default function App() {
   };
 
   const handleTouchEnd = () => {
+    if (controlMode === 'touch') return;
     const ts = touchStateRef.current;
     if (ts.longPressTimer) {
       clearTimeout(ts.longPressTimer);
@@ -581,7 +593,7 @@ export default function App() {
     }
     const duration = performance.now() - ts.startTime;
 
-    if (controlMode === 'touch') {
+    if (controlMode === 'mouse') {
       if (ts.isDrag) {
         sendInput({ type: 'pointer.button', button: 'left', state: 'up' });
       } else if (duration < 300 && ts.numTouches === 1) {
@@ -648,14 +660,109 @@ export default function App() {
     }
   };
 
+  const refreshDisplays = useCallback(async () => {
+    const response = await fetch('/api/displays');
+    if (!response.ok) throw new Error('Could not refresh displays');
+    setDisplays(await response.json());
+  }, []);
+
+  useEffect(() => {
+    if (!isConnected) return;
+    refreshDisplays().catch(err => setDisplayError(String(err)));
+    fetch('/api/display-mode').then(r => r.json()).then(data => setDisplayMode(data.mode)).catch(() => {});
+  }, [isConnected, refreshDisplays]);
+
+  useEffect(() => {
+    const release = () => {
+      nativeTouchRef.current?.release();
+      if (touchStateRef.current.longPressTimer) clearTimeout(touchStateRef.current.longPressTimer);
+      touchStateRef.current.longPressTimer = null;
+      touchStateRef.current.isDrag = false;
+    };
+    const visibility = () => { if (document.hidden) release(); };
+    const fullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement ||
+      (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement));
+    const resize = () => appRef.current?.style.setProperty('--app-height', `${window.visualViewport?.height ?? window.innerHeight}px`);
+    resize();
+    window.visualViewport?.addEventListener('resize', resize);
+    window.addEventListener('blur', release);
+    window.addEventListener('pagehide', release);
+    document.addEventListener('visibilitychange', visibility);
+    document.addEventListener('fullscreenchange', fullscreen);
+    document.addEventListener('webkitfullscreenchange', fullscreen);
+    const heartbeat = window.setInterval(() => {
+      if (nativeTouchRef.current?.active) sendInput({ type: 'touch.keepalive' });
+    }, 100);
+    return () => {
+      release();
+      clearInterval(heartbeat);
+      window.visualViewport?.removeEventListener('resize', resize);
+      window.removeEventListener('blur', release);
+      window.removeEventListener('pagehide', release);
+      document.removeEventListener('visibilitychange', visibility);
+      document.removeEventListener('fullscreenchange', fullscreen);
+      document.removeEventListener('webkitfullscreenchange', fullscreen);
+    };
+  }, [controlMode, sendInput]);
+
+  const changeDisplayMode = async (mode: 'mirror' | 'extend') => {
+    nativeTouchRef.current?.release();
+    setDisplayBusy(true);
+    setDisplayError(null);
+    try {
+      const response = await fetch('/api/settings/display-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
+        body: JSON.stringify({ mode }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not change display mode. Reconnect and try again.');
+      setDisplayMode(data.mode);
+      setDisplays(data.displays);
+      setSelectedDisplay(data.display.index);
+      if (mode === 'extend') setControlMode('touch');
+    } catch (err) { setDisplayError(err instanceof Error ? err.message : String(err)); }
+    finally { setDisplayBusy(false); }
+  };
+
+  const toggleFullscreen = async () => {
+    try {
+      if (isFullscreen) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else await (document as Document & { webkitExitFullscreen?: () => Promise<void> }).webkitExitFullscreen?.();
+        setImmersive(false);
+        return;
+      }
+      const root = appRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
+      if (root?.requestFullscreen) await root.requestFullscreen();
+      else if (root?.webkitRequestFullscreen) await root.webkitRequestFullscreen();
+      else if (!window.matchMedia('(display-mode: standalone)').matches &&
+        !(navigator as Navigator & { standalone?: boolean }).standalone) {
+        setShowInstallHelp(true);
+        return;
+      }
+      setImmersive(true);
+      setShowModifiers(false);
+      setShowToolbar(false);
+    } catch {
+      setShowInstallHelp(true);
+    }
+  };
+
+  const openKeyboard = () => {
+    setShowKeyboard(true);
+    // Focus in the tap handler so iPadOS permits the software keyboard.
+    keyboardRef.current?.focus();
+  };
+
   return (
-    <div className="flex flex-col h-screen w-screen bg-slate-950 text-slate-100 font-sans select-none overflow-hidden touch-none">
+    <div ref={appRef} className="localdesk-app flex flex-col w-screen bg-slate-950 text-slate-100 font-sans select-none overflow-hidden">
       {/* Floating Header / Toolbar */}
-      <header className="flex items-center justify-between px-3 py-1.5 bg-slate-900 border-b border-slate-800 z-30 shadow-md">
+      {!immersive && <header className="app-header flex flex-wrap items-center justify-between px-3 py-1.5 bg-slate-900 border-b border-slate-800 z-30 shadow-md">
         <div className="flex items-center gap-2">
           <div className={`w-2.5 h-2.5 rounded-full ${isConnected ? 'bg-emerald-500' : isConnecting ? 'bg-amber-500 animate-pulse' : 'bg-slate-600'}`} />
           <span className="text-xs font-semibold tracking-wider uppercase text-slate-200">LocalDesk</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">M5 Audio & Sync</span>
+          <button onClick={() => setShowInstallHelp(v => !v)} className="text-xs text-slate-300 px-2">iPad setup</button>
         </div>
 
         {/* Stats */}
@@ -669,12 +776,25 @@ export default function App() {
         <div className="flex items-center gap-1.5">
           {isConnected && (
             <>
+              <select aria-label="Desktop mode" value={displayMode} disabled={displayBusy}
+                onChange={e => changeDisplayMode(e.target.value as 'mirror' | 'extend')}
+                className="bg-slate-800 border border-slate-700 text-xs rounded px-2 disabled:opacity-50">
+                <option value="mirror">View main screen</option>
+                <option value="extend">Extend to iPad</option>
+              </select>
+              {displayBusy && <span role="status" className="text-xs">Updating displays…</span>}
+              <button onClick={toggleFullscreen} className="px-2 text-xs bg-slate-800 rounded">{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button>
+              <button onClick={openKeyboard} className="px-2 text-xs bg-slate-800 rounded">Keyboard</button>
+              <button onClick={() => setShowModifiers(v => !v)} className="px-2 text-xs bg-slate-800 rounded">{showModifiers ? 'Hide keys' : 'Show keys'}</button>
+              <button onClick={() => { setImmersive(true); setShowToolbar(false); }} className="px-2 text-xs bg-slate-800 rounded">Hide controls</button>
               {/* Quality Preset Selector */}
               <select
+                aria-label="Stream quality"
                 value={quality}
                 onChange={(e) => changeQuality(e.target.value)}
                 className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] rounded px-1.5 py-1 focus:outline-hidden"
               >
+                <option value="ipad">iPad (1728×1200)</option>
                 <option value="smooth">⚡ Smooth (720p60)</option>
                 <option value="balanced">⚖️ Balanced (1080p60)</option>
                 <option value="quality">✨ Quality (1440p30)</option>
@@ -683,6 +803,7 @@ export default function App() {
               {/* Display Selector */}
               {displays.length > 1 && (
                 <select
+                  aria-label="Captured monitor"
                   value={selectedDisplay}
                   onChange={(e) => changeDisplay(Number(e.target.value))}
                   className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] rounded px-1.5 py-1 focus:outline-hidden"
@@ -695,6 +816,7 @@ export default function App() {
                 </select>
               )}
 
+              <button onClick={() => refreshDisplays().catch(err => setDisplayError(String(err)))} className="px-2 text-xs bg-slate-800 rounded">Refresh monitors</button>
               {/* Audio Mute Toggle */}
               <button
                 onClick={toggleAudioMute}
@@ -708,12 +830,13 @@ export default function App() {
                 {isAudioMuted ? '🔇 Muted' : '🔊 Audio'}
               </button>
 
-              <button
-                onClick={() => setControlMode((m) => (m === 'touch' ? 'trackpad' : 'touch'))}
-                className="px-2 py-1 text-[11px] font-medium rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
-              >
-                {controlMode === 'touch' ? '👆 Touch' : '🖱️ Trackpad'}
-              </button>
+              <select aria-label="Input mode" value={controlMode}
+                onChange={e => setControlMode(e.target.value as ControlMode)}
+                className="px-2 text-xs rounded bg-slate-800 border border-slate-700 text-slate-200">
+                <option value="touch">Native touch</option>
+                <option value="mouse">Touch as mouse</option>
+                <option value="trackpad">Trackpad</option>
+              </select>
             </>
           )}
 
@@ -736,11 +859,14 @@ export default function App() {
             )
           )}
         </div>
-      </header>
+      </header>}
 
       {/* Main Remote View or Pairing Dialog */}
       <main
         onContextMenu={(e) => e.preventDefault()}
+        className="flex-1 relative flex items-center justify-center bg-black overflow-hidden cursor-crosshair"
+      >
+        <div className="absolute inset-0 touch-none" aria-label="Remote Windows touch surface"
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
@@ -748,8 +874,9 @@ export default function App() {
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className="flex-1 relative flex items-center justify-center bg-black overflow-hidden cursor-crosshair"
-      >
+          onPointerCancel={handlePointerUp}
+          onLostPointerCapture={e => nativeTouchRef.current?.up(e.pointerId, true)}
+          onTouchCancel={() => { nativeTouchRef.current?.release(); handleTouchEnd(); }}>
         <video
           ref={videoRef}
           autoPlay
@@ -767,9 +894,27 @@ export default function App() {
           className="hidden"
         />
 
+        </div>
+        {immersive && <button onClick={() => setImmersive(false)} className="controls-handle absolute z-30 bg-slate-900 border border-slate-600 rounded-lg px-4 text-sm text-white">Controls</button>}
+        {displayError && <div role="alert" className="absolute top-4 inset-x-4 z-40 bg-slate-900 border border-rose-500 rounded-lg p-4 text-sm max-w-xl mx-auto">
+          <p>{displayError}</p>
+          <div className="flex gap-3 mt-2"><button onClick={() => setShowInstallHelp(true)} className="text-blue-300">Setup instructions</button>
+          <button onClick={() => setDisplayError(null)} className="text-slate-200">Dismiss</button></div>
+        </div>}
+        {showInstallHelp && <section aria-label="iPad display setup" className="setup-panel absolute inset-3 z-50 bg-slate-900 border border-slate-700 rounded-xl p-5 overflow-y-auto max-w-xl mx-auto text-sm text-slate-200">
+          <div className="flex justify-between gap-4 items-center"><h2 className="text-lg font-semibold">Use iPad as a touch monitor</h2><button onClick={() => setShowInstallHelp(false)} className="px-3 bg-slate-800 rounded">Close</button></div>
+          <h3 className="font-semibold mt-5">Fullscreen on iPad</h3>
+          <p className="mt-2 leading-relaxed">In Safari, tap Share → Add to Home Screen. Keep Open as Web App enabled if offered, then open LocalDesk from that icon. Pair again if asked. Use Fullscreen or Hide controls during your session.</p>
+          <h3 className="font-semibold mt-5">Extend the Windows desktop</h3>
+          <p className="mt-2 leading-relaxed">On the PC, run scripts/setup-virtual-display.ps1 from the LocalDesk folder, or install Virtual Display Driver using its official installer. In Virtual Driver Control, enable one virtual monitor. Reconnect here and choose Extend to iPad. Arrange its position in Windows Display Settings.</p>
+          <a href="https://github.com/VirtualDrivers/Virtual-Display-Driver/releases" target="_blank" rel="noreferrer" className="inline-flex items-center text-blue-300 underline mt-2">Virtual Display Driver downloads</a>
+          <h3 className="font-semibold mt-5">Touch and typing</h3>
+          <p className="mt-2 leading-relaxed">Choose Native touch for tap, drag, press-and-hold, scrolling and multi-finger gestures in Windows apps that support them. Keyboard opens the iPad keyboard. Touch as mouse and Trackpad are available for apps that work better with a mouse.</p>
+          <p className="mt-4 leading-relaxed text-slate-300">iPad system gestures and secure Windows screens remain controlled by their operating systems. Apple Pencil currently acts as a finger; pressure and tilt are not sent.</p>
+        </section>}
         {/* Clipboard Notification Toast */}
         {clipboardNotice && (
-          <div className="absolute top-4 px-3 py-1.5 rounded-full bg-blue-600/90 text-white text-xs shadow-lg backdrop-blur-xs animate-bounce z-40 pointer-events-none">
+          <div className="absolute top-4 px-3 py-1.5 rounded-full bg-blue-600/90 text-white text-xs shadow-lg backdrop-blur-xs z-40 pointer-events-none">
             📋 {clipboardNotice}
           </div>
         )}
@@ -861,7 +1006,7 @@ export default function App() {
       </main>
 
       {/* On-Screen Modifier Keys Bar */}
-      {isConnected && showModifiers && (
+      {isConnected && showModifiers && !immersive && (
         <div className="bg-slate-900 border-t border-slate-800 px-2 py-1 flex items-center justify-between text-xs overflow-x-auto z-20">
           <div className="flex items-center gap-1">
             <button onClick={() => sendKeyCombo('Escape')} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 active:bg-blue-600 rounded text-slate-300 font-mono text-[11px]">Esc</button>
@@ -906,16 +1051,24 @@ export default function App() {
         </div>
       )}
 
-      {/* Floating Pill Handle to toggle toolbar */}
-      {isConnected && (
-        <button
-          onClick={() => setShowModifiers((v) => !v)}
-          className="absolute bottom-1 right-2 z-30 px-2 py-0.5 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-400 backdrop-blur-xs opacity-70 hover:opacity-100 transition"
-        >
-          {showModifiers ? 'Hide Keys' : 'Show Keys'}
-        </button>
-      )}
-
+      <div className={showKeyboard ? 'keyboard-bar flex items-center gap-2 bg-slate-900 p-2 z-40' : 'keyboard-parked'}>
+        <textarea ref={keyboardRef} aria-label="Type on Windows" rows={1} autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          placeholder="Type on Windows…" className="flex-1 bg-slate-800 rounded px-3 py-2 text-base resize-none"
+          defaultValue="​"
+          onChange={e => {
+            const event = e.nativeEvent as InputEvent;
+            if (event.isComposing) return;
+            const value = e.currentTarget.value.replaceAll('​', '');
+            if (event.inputType?.startsWith('delete')) sendKeyCombo('Backspace');
+            if (value) sendInput({ type: 'keyboard.text', text: value });
+            e.currentTarget.value = '​';
+          }}
+          onCompositionEnd={e => { const value = e.currentTarget.value.replaceAll('​', ''); if (value) sendInput({ type: 'keyboard.text', text: value }); e.currentTarget.value = '​'; }}
+          onKeyDown={e => {
+            if (e.key === 'Backspace' || e.key === 'Enter') { e.preventDefault(); sendKeyCombo(e.key === 'Enter' ? 'Enter' : 'Backspace'); }
+          }} />
+        <button onClick={() => { setShowKeyboard(false); keyboardRef.current?.blur(); }} className="px-3">Done</button>
+      </div>
       {/* Diagnostics Drawer */}
       {showToolbar && (
         <footer className="h-24 bg-slate-950 border-t border-slate-850 flex flex-col text-[11px] font-mono z-20">

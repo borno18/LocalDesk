@@ -4,7 +4,8 @@
 # ==============================================================================
 
 param(
-    [string]$OutputDir = "$PSScriptRoot/../release/LocalDesk-win-x64"
+    [string]$OutputDir = "$PSScriptRoot/../release/LocalDesk-win-x64",
+    [switch]$KeepRunningHost
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,17 +33,28 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "Frontend build failed."
 }
 
-# Stop existing host process if running
-Get-Process -Name "LocalDesk.Host" -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 500
+# Resolve and validate before touching any release directory.
+$absOutputDir = [System.IO.Path]::GetFullPath($OutputDir)
+$releaseRoot = [System.IO.Path]::GetFullPath((Join-Path $root 'release')) + [System.IO.Path]::DirectorySeparatorChar
+if (-not $absOutputDir.StartsWith($releaseRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'OutputDir must name a child directory inside this repository/release folder.'
+}
+$runningHosts = @(Get-Process -Name 'LocalDesk.Host' -ErrorAction SilentlyContinue)
+if ($KeepRunningHost) {
+    foreach ($runningHost in $runningHosts) {
+        if ($runningHost.Path -and [System.IO.Path]::GetDirectoryName($runningHost.Path).Equals($absOutputDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw 'The output folder is running. Choose a different OutputDir with -KeepRunningHost.'
+        }
+    }
+} else {
+    $runningHosts | Stop-Process -Force
+    Start-Sleep -Milliseconds 500
+}
 
 # 2. Publish .NET Host
-Write-Host "`n[2/4] Publishing Windows host (.NET 10 win-x64)..." -ForegroundColor Yellow
-$absOutputDir = [System.IO.Path]::GetFullPath($OutputDir)
-if (Test-Path $absOutputDir) {
-    try {
-        Remove-Item -Recurse -Force $absOutputDir -ErrorAction SilentlyContinue
-    } catch { }
+Write-Host "Publishing Windows host (.NET 10 win-x64)..." -ForegroundColor Yellow
+if (Test-Path -LiteralPath $absOutputDir) {
+    Remove-Item -LiteralPath $absOutputDir -Recurse -Force
 }
 
 dotnet publish host/LocalDesk.Host/LocalDesk.Host.csproj `
@@ -73,6 +85,13 @@ if (Test-Path $wingetDir) {
         Write-Host "Copied FFmpeg DLLs to release package."
     }
 }
+
+# Bundle the optional driver setup script and iPad instructions.
+$releaseScripts = Join-Path $absOutputDir 'scripts'
+$releaseDocs = Join-Path $absOutputDir 'docs'
+New-Item -ItemType Directory -Path $releaseScripts, $releaseDocs -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'scripts/setup-virtual-display.ps1') -Destination $releaseScripts -Force
+Copy-Item -LiteralPath (Join-Path $root 'docs/IPAD_DISPLAY.md') -Destination $releaseDocs -Force
 
 # Create convenient launcher script
 $launcherScript = @"

@@ -127,3 +127,47 @@ WebRTC, and Win32 API access.
 - Native Win32 Clipboard APIs avoid WPF/WinForms STA threading restrictions.
 - Operates reliably within background service threads.
 - Direct JSON transport on the established WebRTC DataChannel provides sub-10ms clipboard sync without auxiliary HTTP requests.
+
+
+## ADR-008: Reuse a Windows virtual display driver for iPad extension
+
+**Date**: 2026-10-31. **Status**: implementation accepted; device compatibility UNVERIFIED.
+
+Use the installed VirtualDrivers Virtual Display Driver/IddSample family rather
+than writing/bundling an unsigned custom driver. PC-side setup uses the official
+WinGet package or vendor installer through normal UAC/signing protections.
+LocalDesk extends through SetDisplayConfig, selects the virtual monitor and
+restores the previous saved topology on orderly ownership release. Existing
+third-party display configuration is not changed. A previously extended desktop remains
+extended; a crash may need manual recovery. Only one session owns extension.
+All clients still share the existing host video pipeline and selected display.
+
+Display identity is the Windows device name, with current DXGI adapter/output
+mapping. Indirect monitors absent from DXGI or unable to duplicate use explicitly
+logged GDI compatibility capture. Preserve source aspect ratio inside the preset
+bounds, use physical-pixel DPI awareness, and include desktop origins in input.
+This preserves the existing WebRTC/encoder pipeline without claiming new
+performance results for virtual outputs.
+
+## ADR-009: Native contacts and application-surface fullscreen
+
+**Date**: 2026-10-31. **Status**: implementation accepted; physical iPad acceptance pending.
+
+Direct touch uses reliable ordered touch.contact messages and Windows touch
+injection rather than mouse emulation. A single touch owner supplies up to ten
+contacts; complete frames include stationary fingers, and UP uses the last
+successful coordinates. Validate contacts, cancel on lifecycle changes and add
+a two-second heartbeat watchdog. Errors return only to the originating client;
+mouse/trackpad modes are explicit alternatives. Software keyboard text uses
+Unicode SendInput without altering clipboard contents. Pencil remains touch.
+
+Request fullscreen for the root application so input overlays survive. Retain
+an immersive-controls mode and the Safari Home Screen path when fullscreen is
+unavailable. Manifest/icons/safe-area/dynamic-viewport support are shipped.
+Window/system gestures and protected Windows desktops remain OS-owned.
+
+Settings now require bearer authorization and topology changes require a live
+session. Pairing-code retrieval is restricted to loopback, without an Origin
+header. This closes an existing LAN disclosure route before exposing topology
+changes. Test automation uses an isolated HTTPS port and disposable credentials;
+it does not interrupt an active production session.

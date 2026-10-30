@@ -126,3 +126,16 @@ while respecting browser and Windows security limitations.
 | Host tests | xUnit |
 | E2E tests | Playwright (desktop browser) |
 
+
+
+## 8. M7 extension: iPad touch monitor
+
+Add an optional external display through a separately installed Windows virtual
+monitor driver. Reuse LAN WebRTC transport; expose View main screen/Extend to
+iPad, native multi-contact touch and explicit mouse/trackpad compatibility,
+software keyboard, application fullscreen/immersive controls and Home Screen
+instructions. Preserve monitor origins and source aspect ratio. Restore the
+previous saved topology on orderly session release and surface setup/input
+errors. This does not enumerate a physical HID touchscreen or bypass protected
+Windows/iPadOS UI. Device acceptance follows docs/IPAD_DISPLAY.md and remains
+UNVERIFIED until real driver/iPad tests are recorded.

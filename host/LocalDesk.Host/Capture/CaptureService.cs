@@ -17,7 +17,12 @@ public class CaptureService : IDisposable
     private int _targetFps;
     private int _targetWidth;
     private int _targetHeight;
+    private int _profileWidth;
+    private int _profileHeight;
     private int _outputIndex = 0;
+    private string? _displayName;
+    private DisplayInfo? _gdiDisplay;
+    private readonly object _captureLock = new();
 
     private ID3D11Device? _device;
     private ID3D11DeviceContext? _context;
@@ -30,7 +35,7 @@ public class CaptureService : IDisposable
     private DateTime _lastRetryTime = DateTime.MinValue;
 
     public event Action<CapturedFrame>? FrameCaptured;
-    public bool IsCapturingActive => _duplication != null;
+    public bool IsCapturingActive => _duplication != null || _gdiDisplay != null;
     public string StatusMessage { get; private set; } = "Not initialized";
     public int TargetFps => _targetFps;
     public int TargetWidth => _targetWidth;
@@ -38,22 +43,42 @@ public class CaptureService : IDisposable
 
     public CaptureService(int targetWidth = 1920, int targetHeight = 1080, int targetFps = 60)
     {
-        _targetWidth = targetWidth;
-        _targetHeight = targetHeight;
+        _targetWidth = _profileWidth = targetWidth;
+        _targetHeight = _profileHeight = targetHeight;
         _targetFps = targetFps;
     }
 
     public void SetProfile(int width, int height, int fps)
     {
-        _targetWidth = width;
-        _targetHeight = height;
-        _targetFps = fps;
+        lock (_captureLock)
+        {
+            _profileWidth = width;
+            _profileHeight = height;
+            UpdateDimensions();
+            _targetFps = fps;
+        }
+    }
+
+    private void UpdateDimensions()
+    {
+        if (_sourceWidth <= 0 || _sourceHeight <= 0)
+        {
+            _targetWidth = _profileWidth;
+            _targetHeight = _profileHeight;
+            return;
+        }
+        double scale = Math.Min((double)_profileWidth / _sourceWidth, (double)_profileHeight / _sourceHeight);
+        _targetWidth = Math.Max(2, (int)(_sourceWidth * scale) / 2 * 2);
+        _targetHeight = Math.Max(2, (int)(_sourceHeight * scale) / 2 * 2);
     }
 
     public void SwitchDisplay(int outputIndex)
     {
-        _outputIndex = outputIndex;
-        Initialize(_outputIndex);
+        lock (_captureLock)
+        {
+            _displayName = DisplayManager.GetDisplays().FirstOrDefault(d => d.Index == outputIndex)?.Name;
+            Initialize(outputIndex);
+        }
     }
 
     /// <summary>
@@ -61,14 +86,38 @@ public class CaptureService : IDisposable
     /// </summary>
     public bool Initialize(int outputIndex = 0)
     {
+        lock (_captureLock) return InitializeCore(outputIndex);
+    }
+
+    private bool InitializeCore(int outputIndex)
+    {
+        if (_isDisposed) return false;
         _outputIndex = outputIndex;
         CleanupDxgi();
+        _gdiDisplay = null;
+        var displays = DisplayManager.GetDisplays();
+        var selected = _displayName == null
+            ? displays.FirstOrDefault(d => d.Index == outputIndex)
+            : displays.FirstOrDefault(d => d.Name == _displayName);
+        if (selected == null)
+        {
+            StatusMessage = "Selected display disconnected";
+            return false;
+        }
+        _displayName = selected.Name;
+        _sourceWidth = selected.Width;
+        _sourceHeight = selected.Height;
+        UpdateDimensions();
+        if (selected.AdapterIndex < 0) return UseGdiCapture(selected);
 
         try
         {
+            using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            factory.EnumAdapters1((uint)selected.AdapterIndex, out var adapter);
+            using var selectedAdapter = adapter;
             var res = D3D11.D3D11CreateDevice(
-                null,
-                DriverType.Hardware,
+                selectedAdapter,
+                DriverType.Unknown,
                 DeviceCreationFlags.BgraSupport,
                 new[] { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 },
                 out _device,
@@ -76,20 +125,21 @@ public class CaptureService : IDisposable
 
             if (!res.Success || _device == null || _context == null)
             {
+                if (selected.IsVirtual) return UseGdiCapture(selected);
                 StatusMessage = $"D3D11CreateDevice failed: {res}";
                 return false;
             }
 
             using var dxgiDevice = _device.QueryInterface<IDXGIDevice>();
-            dxgiDevice.GetParent<IDXGIAdapter>(out var adapter);
-            if (adapter == null)
+            dxgiDevice.GetParent<IDXGIAdapter>(out var captureAdapter);
+            if (captureAdapter == null)
             {
                 StatusMessage = "Failed to query DXGI adapter";
                 return false;
             }
 
-            var enumRes = adapter.EnumOutputs((uint)outputIndex, out var output);
-            adapter.Dispose();
+            var enumRes = captureAdapter.EnumOutputs((uint)selected.OutputIndex, out var output);
+            captureAdapter.Dispose();
 
             if (!enumRes.Success || output == null)
             {
@@ -120,13 +170,63 @@ public class CaptureService : IDisposable
             catch (Exception ex)
             {
                 // Typically E_ACCESSDENIED when session is locked, sleeping, or held by another app
+                if (selected.IsVirtual) return UseGdiCapture(selected);
                 StatusMessage = $"Duplication suspended: {ex.Message}";
                 return false;
             }
         }
         catch (Exception ex)
         {
+            if (selected.IsVirtual) return UseGdiCapture(selected);
             StatusMessage = $"Initialization error: {ex.Message}";
+            return false;
+        }
+    }
+
+    private bool UseGdiCapture(DisplayInfo display)
+    {
+        CleanupDxgi();
+        _gdiDisplay = display;
+        StatusMessage = $"Windows GDI capture for {display.Name} ({display.Width}x{display.Height})";
+        Console.WriteLine($"  [Capture] {StatusMessage}; DXGI duplication is unavailable on this display.");
+        return true;
+    }
+
+    private bool TryGdiCapture(out CapturedFrame? frame)
+    {
+        frame = null;
+        try
+        {
+            var display = DisplayManager.GetDisplays().FirstOrDefault(d => d.Name == _displayName);
+            if (display == null) throw new InvalidOperationException("Selected display disconnected");
+            _sourceWidth = display.Width;
+            _sourceHeight = display.Height;
+            UpdateDimensions();
+            using var source = new System.Drawing.Bitmap(display.Width, display.Height,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var graphics = System.Drawing.Graphics.FromImage(source))
+                graphics.CopyFromScreen(display.Left, display.Top, 0, 0, source.Size);
+            using var scaled = new System.Drawing.Bitmap(_targetWidth, _targetHeight,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var graphics = System.Drawing.Graphics.FromImage(scaled))
+                graphics.DrawImage(source, 0, 0, _targetWidth, _targetHeight);
+            var data = scaled.LockBits(new System.Drawing.Rectangle(0, 0, _targetWidth, _targetHeight),
+                System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                var pixels = new byte[_targetWidth * _targetHeight * 4];
+                for (int y = 0; y < _targetHeight; y++)
+                    Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * _targetWidth * 4, _targetWidth * 4);
+                frame = new CapturedFrame(_targetWidth, _targetHeight, pixels);
+                StatusMessage = $"Windows GDI capture active: {display.Name}";
+                return true;
+            }
+            finally { scaled.UnlockBits(data); }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Windows capture unavailable: {ex.Message}";
+            _gdiDisplay = null;
             return false;
         }
     }
@@ -160,7 +260,14 @@ public class CaptureService : IDisposable
     /// </summary>
     public bool TryCaptureFrame(int timeoutMs, out CapturedFrame? frame)
     {
+        lock (_captureLock) return TryCaptureFrameCore(timeoutMs, out frame);
+    }
+
+    private bool TryCaptureFrameCore(int timeoutMs, out CapturedFrame? frame)
+    {
         frame = null;
+        if (_isDisposed) return false;
+        if (_gdiDisplay != null) return TryGdiCapture(out frame);
 
         if (_duplication == null)
         {
@@ -267,8 +374,12 @@ public class CaptureService : IDisposable
 
     public void Dispose()
     {
-        if (_isDisposed) return;
-        _isDisposed = true;
-        CleanupDxgi();
+        lock (_captureLock)
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+            _gdiDisplay = null;
+            CleanupDxgi();
+        }
     }
 }

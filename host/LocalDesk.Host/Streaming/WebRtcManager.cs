@@ -21,6 +21,12 @@ public class WebRtcManager : IDisposable
 
     private readonly InputService _inputService = new();
     private readonly InputProtocol _inputProtocol;
+    private readonly TouchInjectionService _touch;
+    private readonly VirtualDisplayService _virtualDisplay = new();
+    private readonly SemaphoreSlim _displayModeLock = new(1, 1);
+    private string? _displayModeOwner;
+    private int _displayGeneration;
+    private string? _selectedDisplayName;
     private readonly AudioService _audioService = new();
 
     private readonly ConcurrentDictionary<string, RTCPeerConnection> _sessions = new();
@@ -47,6 +53,12 @@ public class WebRtcManager : IDisposable
                 _targetFps = 60;
                 _targetBitrate = 4000;
                 break;
+            case "ipad":
+                _targetWidth = 1728;
+                _targetHeight = 1200;
+                _targetFps = 60;
+                _targetBitrate = 8000;
+                break;
             case "quality":
                 _targetWidth = 2560;
                 _targetHeight = 1440;
@@ -68,23 +80,91 @@ public class WebRtcManager : IDisposable
 
     public void SwitchDisplay(int displayIndex)
     {
+        var selected = DisplayManager.GetDisplays().FirstOrDefault(d => d.Index == displayIndex)
+            ?? throw new ArgumentException("The selected display is no longer connected");
+        foreach (var client in _sessions.Keys) _inputProtocol.Release(client);
         _displayIndex = displayIndex;
+        _selectedDisplayName = selected.Name;
+        ApplyInputBounds(selected);
         _activeCapture?.SwitchDisplay(displayIndex);
+        Interlocked.Increment(ref _displayGeneration);
+        _forceKeyFrame = true;
+        Console.WriteLine($"  [Video] Selected {selected.Name} at ({selected.Left},{selected.Top})");
+    }
 
-        var displays = DisplayManager.GetDisplays();
-        var selected = displays.FirstOrDefault(d => d.Index == displayIndex);
-        if (selected != null)
+    private void ApplyInputBounds(DisplayInfo display)
+    {
+        if (_inputService.ScreenLeft != display.Left || _inputService.ScreenTop != display.Top ||
+            _inputService.ScreenWidth != display.Width || _inputService.ScreenHeight != display.Height)
+            _touch.Cancel();
+        _inputService.ScreenLeft = display.Left;
+        _inputService.ScreenTop = display.Top;
+        _inputService.ScreenWidth = display.Width;
+        _inputService.ScreenHeight = display.Height;
+    }
+
+    public async Task<DisplayInfo> SetDisplayModeAsync(string clientId, string mode, CancellationToken ct)
+    {
+        if (mode is not ("mirror" or "extend")) throw new ArgumentException("Display mode must be mirror or extend");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
+        ct = linked.Token;
+        await _displayModeLock.WaitAsync(ct);
+        try
         {
-            _inputService.ScreenWidth = selected.Width;
-            _inputService.ScreenHeight = selected.Height;
-            Console.WriteLine($"  [Video] Switched to display {displayIndex}: {selected.Name} ({selected.Width}x{selected.Height})");
+            if (_displayModeOwner != null && _displayModeOwner != clientId)
+                throw new InvalidOperationException("Another session owns the extended display");
+            DisplayInfo selected;
+            if (mode == "extend")
+            {
+                _displayModeOwner = clientId;
+                try { selected = await _virtualDisplay.ExtendAsync(ct); }
+                catch { _displayModeOwner = null; throw; }
+                if (!_sessions.ContainsKey(clientId))
+                {
+                    _virtualDisplay.Restore();
+                    _displayModeOwner = null;
+                    throw new InvalidOperationException("Session disconnected while extending the desktop");
+                }
+            }
+            else
+            {
+                _virtualDisplay.Restore();
+                _displayModeOwner = null;
+                selected = DisplayManager.GetDisplays().First(d => d.IsPrimary);
+            }
+            SwitchDisplay(selected.Index);
+            return selected;
         }
+        finally { _displayModeLock.Release(); }
+    }
+
+    public string DisplayMode => _virtualDisplay.IsExtended ? "extend" : "mirror";
+
+    private async Task RestoreDisplayForClient(string clientId)
+    {
+        await _displayModeLock.WaitAsync();
+        try
+        {
+            if (_displayModeOwner != clientId) return;
+            _inputProtocol.Release(clientId);
+            _virtualDisplay.Restore();
+            _displayModeOwner = null;
+            var primary = DisplayManager.GetDisplays().FirstOrDefault(d => d.IsPrimary);
+            if (primary != null) SwitchDisplay(primary.Index);
+        }
+        catch (Exception ex) { Console.WriteLine($"  [Display] Restore failed: {ex.Message}"); }
+        finally { _displayModeLock.Release(); }
     }
 
     public WebRtcManager()
     {
-        _inputProtocol = new InputProtocol(_inputService);
-        _inputProtocol.OnReplyMessage += BroadcastDataChannelReply;
+        _touch = new TouchInjectionService(_inputService);
+        _inputProtocol = new InputProtocol(_inputService, _touch);
+        _inputProtocol.OnClientReply += (clientId, json) =>
+        {
+            if (_dataChannels.TryGetValue(clientId, out var channel) && channel.readyState == RTCDataChannelState.open)
+                channel.send(json);
+        };
         _audioService.OnAudioPacket += BroadcastAudioPacket;
 
         // Set primary display dimensions if available
@@ -92,8 +172,9 @@ public class WebRtcManager : IDisposable
         var primary = displays.FirstOrDefault(d => d.IsPrimary) ?? displays.FirstOrDefault();
         if (primary != null)
         {
-            _inputService.ScreenWidth = primary.Width;
-            _inputService.ScreenHeight = primary.Height;
+            _displayIndex = primary.Index;
+            _selectedDisplayName = primary.Name;
+            ApplyInputBounds(primary);
         }
     }
 
@@ -107,21 +188,6 @@ public class WebRtcManager : IDisposable
             {
                 pc.SendAudio(960, packet);
             }
-        }
-    }
-
-    private void BroadcastDataChannelReply(string message)
-    {
-        foreach (var (_, dc) in _dataChannels)
-        {
-            try
-            {
-                if (dc.readyState == RTCDataChannelState.open)
-                {
-                    dc.send(message);
-                }
-            }
-            catch { }
         }
     }
 
@@ -200,6 +266,8 @@ public class WebRtcManager : IDisposable
     /// </summary>
     public void RemoveSession(string clientId)
     {
+        _inputProtocol.Release(clientId);
+        _ = RestoreDisplayForClient(clientId);
         _dataChannels.TryRemove(clientId, out _);
         if (_sessions.TryRemove(clientId, out var pc))
         {
@@ -251,14 +319,15 @@ public class WebRtcManager : IDisposable
             Console.WriteLine($"  [DataChannel] Client {clientId}: DataChannel opened ('{dc.label}')");
             _dataChannels[clientId] = dc;
 
-            dc.onclose += () => _dataChannels.TryRemove(clientId, out _);
+            dc.onclose += () => { _inputProtocol.Release(clientId); _dataChannels.TryRemove(clientId, out _); };
 
             dc.onmessage += (dataChannel, protocol, data) =>
             {
                 try
                 {
                     var json = Encoding.UTF8.GetString(data);
-                    _inputProtocol.ProcessMessage(json);
+                    if (_sessions.ContainsKey(clientId) && _dataChannels.TryGetValue(clientId, out var active) && active == dc)
+                        _inputProtocol.ProcessMessage(json, clientId);
                 }
                 catch (Exception ex)
                 {
@@ -282,6 +351,8 @@ public class WebRtcManager : IDisposable
                      state == RTCPeerConnectionState.failed ||
                      state == RTCPeerConnectionState.closed)
             {
+                _inputProtocol.Release(clientId);
+                _ = RestoreDisplayForClient(clientId);
                 Console.WriteLine($"  [WebRTC] Client {clientId}: Connection ended");
             }
         };
@@ -338,12 +409,23 @@ public class WebRtcManager : IDisposable
         Console.WriteLine($"  [Video] Capture service state: {captureService.StatusMessage}");
 
         byte[]? lastGoodPixels = null;
+        int generation = _displayGeneration;
 
         while (!ct.IsCancellationRequested)
         {
             var frameStart = DateTime.UtcNow;
-            int width = _targetWidth;
-            int height = _targetHeight;
+            if (generation != _displayGeneration)
+            {
+                generation = _displayGeneration;
+                lastGoodPixels = null;
+            }
+            if (_frameCount % 60 == 0)
+            {
+                var display = DisplayManager.GetDisplays().FirstOrDefault(d => d.Name == _selectedDisplayName);
+                if (display != null) ApplyInputBounds(display);
+            }
+            int width = captureService.TargetWidth;
+            int height = captureService.TargetHeight;
             int fps = _targetFps;
             uint rtpIncrement = (uint)(90000 / fps);
             var frameDuration = TimeSpan.FromMilliseconds(1000.0 / fps);
@@ -360,10 +442,12 @@ public class WebRtcManager : IDisposable
             // Try capturing live desktop
             if (captureService.TryCaptureFrame(16, out var captured) && captured != null)
             {
+                width = captured.Width;
+                height = captured.Height;
                 currentFramePixels = captured.BgraPixels;
                 lastGoodPixels = currentFramePixels;
             }
-            else if (lastGoodPixels != null)
+            else if (lastGoodPixels?.Length == width * height * 4)
             {
                 currentFramePixels = lastGoodPixels;
             }
@@ -497,6 +581,10 @@ public class WebRtcManager : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
+        _touch.Dispose();
+        _displayModeLock.Wait();
+        try { _virtualDisplay.Dispose(); }
+        finally { _displayModeLock.Release(); }
         _audioService.Dispose();
         foreach (var (_, pc) in _sessions)
         {

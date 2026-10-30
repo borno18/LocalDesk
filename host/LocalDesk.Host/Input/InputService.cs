@@ -12,7 +12,7 @@ public record KeyboardKeyMessage(string Type, string Code, string State);
 /// </summary>
 public static class CoordinateMapper
 {
-    public static (int X, int Y) ToScreenCoordinates(double normX, double normY, int screenWidth, int screenHeight)
+    public static (int X, int Y) ToScreenCoordinates(double normX, double normY, int screenWidth, int screenHeight, int left = 0, int top = 0)
     {
         // Clamp to valid [0.0, 1.0] range
         normX = Math.Clamp(normX, 0.0, 1.0);
@@ -21,7 +21,7 @@ public static class CoordinateMapper
         int x = (int)Math.Round(normX * (screenWidth - 1));
         int y = (int)Math.Round(normY * (screenHeight - 1));
 
-        return (x, y);
+        return (x + left, y + top);
     }
 }
 
@@ -85,6 +85,9 @@ public class InputService
         public UIntPtr dwExtraInfo;
     }
 
+    public int ScreenLeft { get; set; }
+    public int ScreenTop { get; set; }
+
     public int ScreenWidth { get; set; } = 1920;
     public int ScreenHeight { get; set; } = 1080;
 
@@ -96,7 +99,7 @@ public class InputService
 
     public bool MovePointer(double normX, double normY)
     {
-        var (x, y) = CoordinateMapper.ToScreenCoordinates(normX, normY, ScreenWidth, ScreenHeight);
+        var (x, y) = CoordinateMapper.ToScreenCoordinates(normX, normY, ScreenWidth, ScreenHeight, ScreenLeft, ScreenTop);
         return SetCursorPos(x, y);
     }
 
@@ -157,6 +160,18 @@ public class InputService
         };
 
         SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+    }
+
+    public bool SendText(string text)
+    {
+        var inputs = new List<INPUT>();
+        foreach (char character in text)
+        {
+            foreach (uint flags in new uint[] { 4, 4 | KEYEVENTF_KEYUP })
+                inputs.Add(new INPUT { type = INPUT_KEYBOARD, u = new InputUnion {
+                    ki = new KEYBDINPUT { wScan = character, dwFlags = flags } } });
+        }
+        return inputs.Count == 0 || SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>()) == inputs.Count;
     }
 
     /// <summary>

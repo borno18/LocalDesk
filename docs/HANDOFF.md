@@ -1,7 +1,25 @@
 # LocalDesk Development Handoff
 
-## Current Milestone
-**ALL MILESTONES COMPLETE (M0 — M6)**
+## Current handoff — M7 implementation ready for hardware acceptance
+
+Implementation owner: Codex (bounded implementation complete). No other agent
+was delegated work. Core tests and the browser fixture are recorded in TEST_REPORT.
+The active original release/session was preserved. Use the separately packaged
+`release/LocalDesk-win-x64-ipad/` build after exiting the old host.
+
+**Next exact task:** follow docs/IPAD_DISPLAY.md's device acceptance checklist:
+install/enable the supported Virtual Display Driver through normal Windows
+prompts, keep the physical monitor primary, launch the new package, pair on the
+iPad, choose Extend to iPad + Native touch, then verify corners/dragging with
+negative monitor offsets and mixed DPI, gestures, keyboard/IME, Home Screen
+fullscreen, disconnect/revocation recovery, sleep/wake and a 30-minute session.
+Record versions, capture backend and measured FPS/latency. Mark M7 complete only
+after this physical-device evidence passes. Do not overwrite the third-party display driver or
+weaken Windows integrity protections. Existing shortcuts still use the old
+release until the default publish command is run after ending that session.
+
+## Historical M0–M6 handoff
+**Base milestones complete (M0 — M6)**
 
 LocalDesk is now a complete, functional, production-ready MVP remote desktop solution for Windows 11 and iPadOS Safari / PWA.
 

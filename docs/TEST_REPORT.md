@@ -74,3 +74,57 @@
 - **Release Packaging**: Passed (`scripts/publish-release.ps1` successfully created `release/LocalDesk-win-x64/` with bundled web dist and FFmpeg codecs).
 - **Firewall Scripts**: Passed (`scripts/setup-firewall.ps1` and `scripts/remove-firewall.ps1` created).
 - **Status**: M6 automated checks: 100% PASS (Production MVP Ready).
+
+
+### Run 2026-10-31 — M7 iPad external display, native touch and fullscreen
+
+- **Final host suite: PASS, 27 tests, 0 failures**, about 2 seconds of test time.
+  Command: `dotnet test host/LocalDesk.Host.Tests/LocalDesk.Host.Tests.csproj`.
+  New coverage includes negative monitor offsets, supported-driver recognition,
+  complete multi-contact frames, last-position UP, cancellation and ownership,
+  invalid contacts, injection failure, targeted replies, a real two-second
+  heartbeat timeout with a fake native sink, and live-session token ownership.
+  Actual new Windows touch injection was not exercised by these fake-sink tests.
+- **Frontend tests: PASS, 4 tests**, `npm --prefix web run test` (Node 22.14.0).
+  Covers letterbox/pillarbox projection, portrait mapping, stable contact IDs,
+  ten-contact bounds, duplicate events and cancellation. One initial assertion
+  used exact equality at a floating-point edge; it was corrected to a tolerance.
+- **Frontend production build: PASS**, `npm --prefix web run build`; TypeScript
+  and Vite, about 130–220 ms Vite compilation. No frontend compilation errors.
+- **PowerShell syntax: PASS** for setup-virtual-display.ps1 and publish-release.ps1.
+  Impeccable detector identified one inherited bouncing toast; it was removed.
+- **Local API smoke: PASS** against an isolated source host and then the packaged
+  executable on HTTPS port 55443. `python scripts/smoke-extended-display.py`
+  verified unauthorized settings, invalid bearer, monitor metadata, loopback
+  pairing-origin rejection, disposable WebSocket pairing, invalid mode/display,
+  authenticated iPad profile, 409 missing-driver guidance without changing mode,
+  token revocation and rejected use of the revoked token. The test accepts the
+  local development certificate only inside the test process. No persistent
+  certificate/security settings were changed, and no input was injected.
+- **Packaged static assets: PASS**. Confirmed the executable serves its bundled
+  web/dist (rather than workspace assets), fullscreen manifest, and all three
+  PNG icons (180/192/512). Release and FFmpeg codec packaging succeeded using:
+  `./scripts/publish-release.ps1 -OutputDir ./release/LocalDesk-win-x64-ipad -KeepRunningHost`.
+  A separate output preserved the user's existing active host on port 5443.
+- **Desktop-browser fixture: PASS with mocked host/media**, not physical iPad
+  evidence. First pairing reached connected state; Extend selected the mock
+  virtual display; Native touch was available; Hide controls/Controls worked;
+  keyboard focus was set inside the tap handler; fullscreen requests preserved
+  the application surface. Inspected 1180x820 landscape and 820x1180 portrait:
+  no horizontal page overflow; header buttons/selects measured >=44 px high.
+  Evidence: `docs/screenshots/ipad-controls-fixture.png`, explicitly labeled mock
+  host/test stream. Test storage, temporary browser overrides/tabs and servers
+  were cleaned up.
+- **Existing clipboard test flake**: one suite run returned empty clipboard data
+  after a successful read. The targeted test and final 27-test suite passed.
+  This is consistent with transient native clipboard contention; root cause is
+  not proven. Recorded as CLIPBOARD-001; production clipboard code was retained.
+- **Existing build warnings** remain: unnecessary System.Drawing.Common package
+  reference and deprecated NAudio/Concentus APIs. No new compiler errors.
+
+**UNVERIFIED**: supported driver installation/activation, virtual output capture
+and topology restoration, physical iPad native touch gestures, mixed DPI,
+Safari/Home Screen fullscreen, software keyboard/IME, Pencil behavior, sustained
+FPS/latency and 30-minute reliability. No feature has been declared working on
+those devices based only on unit tests or mock screenshots. Exact acceptance
+steps are in `docs/IPAD_DISPLAY.md`. M7 remains device-acceptance pending.

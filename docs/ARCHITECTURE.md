@@ -200,3 +200,30 @@ src/
     └── protocol.ts         — Shared type definitions
 ```
 
+
+
+## 8. M7 implementation additions
+
+The shipped frontend currently keeps connection/toolbar logic in App.tsx;
+remoteInput.ts supplies testable video-coordinate mapping and contact IDs.
+Native touch travels over the existing ordered input DataChannel to
+InputProtocol and TouchInjectionService. Windows input is scoped to the selected
+monitor's physical desktop bounds. Per-client held keys/buttons/contacts are
+released when the channel/session disappears, and replies target that client.
+
+DisplayManager combines fresh Windows monitor enumeration with DXGI output
+lookup. CaptureService creates its D3D device on the selected adapter, keeps
+monitor identity through retries, and serializes capture/reconfiguration.
+Indirect monitors can use logged GDI compatibility capture. Quality presets
+bound dimensions while retaining source aspect ratio; the iPad preset is
+1728x1200 at a 60 FPS target (virtual-display performance UNVERIFIED).
+
+VirtualDisplayService wraps saved Windows topology query/apply/restore; it
+requires the separately installed supported driver. WebRtcManager serializes
+extension ownership and restores on disconnect/revocation. All sessions still
+share one stream/display/profile. /api/settings/* requires a pairing bearer
+credential; display-mode changes additionally require a live session.
+
+The packaged client is preferred over the development web/dist directory.
+LocalDesk:Port defaults to 5443; LocalDesk__Port=55443 supports isolated testing.
+See IPAD_DISPLAY.md for setup, recovery and hardware acceptance.
