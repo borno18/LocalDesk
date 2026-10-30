@@ -8,6 +8,9 @@ echo               Starting LocalDesk Host
 echo ===================================================
 echo.
 
+:: Ensure any previous orphaned instance is closed so port 5443 is free
+taskkill /F /IM LocalDesk.Host.exe >nul 2>nul
+
 :: Ensure dotnet is in PATH if not already
 where dotnet >nul 2>nul
 if %ERRORLEVEL% neq 0 (
