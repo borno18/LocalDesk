@@ -5,7 +5,8 @@
 
 param(
     [string]$OutputDir = "$PSScriptRoot/../release/LocalDesk-win-x64",
-    [switch]$KeepRunningHost
+    [switch]$KeepRunningHost,
+    [switch]$PublicRelease
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,7 +29,7 @@ Write-Host "══════════════════════�
 
 # 1. Build Frontend
 Write-Host "`n[1/4] Building web client (React + Vite PWA)..." -ForegroundColor Yellow
-npm --prefix web run build
+npm.cmd --prefix web run build
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Frontend build failed."
 }
@@ -57,10 +58,15 @@ if (Test-Path -LiteralPath $absOutputDir) {
     Remove-Item -LiteralPath $absOutputDir -Recurse -Force
 }
 
+$publishOptions = @()
+if ($PublicRelease) {
+    $publishOptions = @('-p:DebugType=None', '-p:DebugSymbols=false', '-p:ContinuousIntegrationBuild=true', "-p:PathMap=$root=/_/")
+}
 dotnet publish host/LocalDesk.Host/LocalDesk.Host.csproj `
     -c Release `
     -r win-x64 `
-    --self-contained false `
+    --self-contained $PublicRelease.IsPresent.ToString().ToLowerInvariant() `
+    @publishOptions `
     -o $absOutputDir
 
 if ($LASTEXITCODE -ne 0) {
@@ -76,7 +82,7 @@ Copy-Item -Path "web/dist/*" -Destination $releaseWebDist -Recurse -Force
 # 4. Copy FFmpeg Shared Libraries (if available in winget packages)
 Write-Host "`n[4/4] Bundling FFmpeg 8.x codecs..." -ForegroundColor Yellow
 $wingetDir = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages"
-if (Test-Path $wingetDir) {
+if (!$PublicRelease -and (Test-Path $wingetDir)) {
     $ffmpegDlls = Get-ChildItem -Path $wingetDir -Filter "avcodec-62.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($ffmpegDlls) {
         $ffmpegBin = $ffmpegDlls.DirectoryName
@@ -93,12 +99,61 @@ New-Item -ItemType Directory -Path $releaseScripts, $releaseDocs -Force | Out-Nu
 Copy-Item -LiteralPath (Join-Path $root 'scripts/setup-virtual-display.ps1') -Destination $releaseScripts -Force
 Copy-Item -LiteralPath (Join-Path $root 'docs/IPAD_DISPLAY.md') -Destination $releaseDocs -Force
 
+if ($PublicRelease) {
+    $projectAssets = Get-Content -LiteralPath 'host/LocalDesk.Host/obj/project.assets.json' -Raw | ConvertFrom-Json
+    $runtimeTarget = $projectAssets.targets.'net10.0-windows/win-x64'
+    $dependencies = @(
+        foreach ($package in $runtimeTarget.PSObject.Properties) {
+            if (!$package.Value.runtime) { continue }
+            $id, $version = $package.Name.ToLowerInvariant().Split('/')
+            foreach ($asset in $package.Value.runtime.PSObject.Properties.Name) {
+                if ($asset.EndsWith('/_._')) { continue }
+                $file = Join-Path $absOutputDir (Split-Path -Leaf $asset)
+                if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing published dependency $asset" }
+                @{
+                    Package = $id
+                    Version = $version
+                    Asset = $asset
+                    Sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+                }
+                Remove-Item -LiteralPath $file
+            }
+        }
+    )
+    ConvertTo-Json -InputObject $dependencies | Set-Content -LiteralPath (Join-Path $absOutputDir 'dependencies.json') -Encoding ascii
+
+    Copy-Item -LiteralPath 'scripts/install-release-dependencies.ps1', 'scripts/setup-firewall.ps1' -Destination $releaseScripts
+    Copy-Item -LiteralPath 'docs/DOWNLOAD.md' -Destination $absOutputDir
+    $notices = New-Item -ItemType Directory -Path (Join-Path $absOutputDir 'notices')
+    foreach ($library in 'react', 'react-dom', 'scheduler', 'lucide-react') {
+        Copy-Item -LiteralPath "web/node_modules/$library/LICENSE" -Destination (Join-Path $notices "$library.txt")
+    }
+    $runtimeConfig = Get-Content -LiteralPath (Join-Path $absOutputDir 'LocalDesk.Host.runtimeconfig.json') -Raw | ConvertFrom-Json
+    foreach ($framework in $runtimeConfig.runtimeOptions.includedFrameworks) {
+        $relativePath = "$($framework.name.ToLowerInvariant()).runtime.win-x64/$($framework.version)"
+        $frameworkFolder = $projectAssets.packageFolders.PSObject.Properties.Name |
+            ForEach-Object { Join-Path $_ $relativePath } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Container } |
+            Select-Object -First 1
+        if (!$frameworkFolder) { throw "Missing runtime notices for $($framework.name)" }
+        Get-ChildItem -LiteralPath $frameworkFolder -File |
+            Where-Object { $_.Name -match '^(LICENSE|THIRD-PARTY-NOTICES)(\.TXT)?$' } |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $notices "$($framework.name)-$($_.Name)") }
+    }
+    Get-ChildItem -LiteralPath $absOutputDir -Filter '*.pdb' -File -Recurse | Remove-Item
+}
+
 # Create convenient launcher script
 $launcherScript = @"
 @echo off
 title LocalDesk Host
 cd /d "%~dp0"
 echo Starting LocalDesk Host...
+if exist dependencies.json if not exist .dependencies-installed (
+    echo Run scripts\install-release-dependencies.ps1 first. See DOWNLOAD.md.
+    pause
+    exit /b 1
+)
 LocalDesk.Host.exe
 pause
 "@

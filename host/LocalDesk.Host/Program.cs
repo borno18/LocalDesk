@@ -19,8 +19,9 @@ public class Program
         // Capture and injected touch must use physical pixels on mixed-DPI desktops.
         if (!System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2))
             Console.WriteLine("  [Display] DPI awareness was already configured by the process host.");
+        var version = typeof(Program).Assembly.GetName().Version!.ToString(3);
         Console.WriteLine("╔══════════════════════════════════════╗");
-        Console.WriteLine("║         LocalDesk Host v0.1          ║");
+        Console.WriteLine($"║         LocalDesk Host {version,-13}║");
         Console.WriteLine("║     LAN Remote Desktop for iPad      ║");
         Console.WriteLine("╚══════════════════════════════════════╝");
         Console.WriteLine();
@@ -231,8 +232,8 @@ public class Program
         app.MapGet("/health", (PairingService pService, SessionManager sManager) => Results.Json(new
         {
             status = "ok",
-            version = "0.1.0",
-            milestone = "M6",
+            version,
+            milestone = "M7",
             lanIp = lanIp,
             activeSessions = sManager.ActiveSessionCount,
             approvedDevices = pService.ApprovedDeviceCount,
@@ -248,7 +249,7 @@ public class Program
 
         Console.WriteLine("  [Server] Starting...");
         Console.WriteLine($"  [Server] Open https://{lanIp}:{port} in a browser");
-        Console.WriteLine($"  [Server] Accept the certificate warning for initial testing");
+        Console.WriteLine($"  [Server] Use an HTTPS certificate trusted by the iPad");
         Console.WriteLine();
         Console.WriteLine("  Press Ctrl+C to stop.");
         Console.WriteLine();

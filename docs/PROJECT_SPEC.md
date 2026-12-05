@@ -7,24 +7,12 @@ control a Windows 11 computer using Safari or an installed Progressive Web App.
 It delivers an experience resembling AnyDesk for everyday desktop operation,
 while respecting browser and Windows security limitations.
 
-## 2. Hardware Environment
+## 2. Reference Environment
 
-### Host Computer
-- OS: Windows 11
-- CPU: x64 CPU
-- GPU: NVIDIA RTX 5070 (12 GB, Compute 12.0)
-- Monitor: DXGI-compatible display
-- .NET SDK: 10.0.300
-
-### Client
-- iPad
-- iPadOS Safari
-- Optional Bluetooth keyboard, mouse, or trackpad
-
-### Network
-- Same home LAN (Ethernet + Wi-Fi)
-- No internet required during operation
-- No cloud relay, external auth, or subscription
+- Host: Windows 11 x64, .NET 10, and a DXGI-compatible display adapter.
+- Client: iPadOS Safari, with an optional Bluetooth keyboard, mouse, or trackpad.
+- Network: Both devices share a trusted local network. A running session requires
+  no cloud relay, external authentication, or subscription.
 
 ## 3. Functional Requirements
 

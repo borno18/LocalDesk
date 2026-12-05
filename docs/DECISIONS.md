@@ -138,7 +138,7 @@ than writing/bundling an unsigned custom driver. PC-side setup uses the official
 WinGet package or vendor installer through normal UAC/signing protections.
 LocalDesk extends through SetDisplayConfig, selects the virtual monitor and
 restores the previous saved topology on orderly ownership release. Existing
-third-party display configuration is not changed. A previously extended desktop remains
+Third-party display driver configuration stays in place. A previously extended desktop remains
 extended; a crash may need manual recovery. Only one session owns extension.
 All clients still share the existing host video pipeline and selected display.
 
@@ -171,3 +171,10 @@ session. Pairing-code retrieval is restricted to loopback, without an Origin
 header. This closes an existing LAN disclosure route before exposing topology
 changes. Test automation uses an isolated HTTPS port and disposable credentials;
 it does not interrupt an active production session.
+
+## ADR-010: Windows ZIP distribution
+
+The public package contains the self-contained Windows host and built web app.
+First-time setup retrieves the exact managed assemblies from NuGet and verifies
+them against build-time hashes. FFmpeg shared libraries are installed separately
+with WinGet. TLS certificates are created or configured on the deploying host.

@@ -4,7 +4,7 @@
 
 ### Run 2026-10-31 (M4 Performance, NVENC & 60 FPS Target Verification)
 - **Host Tests**: 9 passed, 0 failed (`LocalDesk.Host.Tests`)
-  - `TestLanIpDiscovery`: Verified LAN IPv4 discovery (`<host-lan-ip>`).
+  - `TestLanIpDiscovery`: Verified LAN IPv4 discovery.
   - `TestDisplayEnumeration`: Verified DXGI display discovery (`\\.\DISPLAY1`, Primary: true).
   - `TestQualityProfileSwitching`: Verified dynamic switching between Smooth (720p60), Balanced (1080p60), and Quality (1440p30).
   - `TestPairingCodeGenerationAndVerification`: Verified 8-character cryptographic random codes, 5-attempt limit, and 256-bit token issuance.
@@ -35,7 +35,7 @@
 
 ### Run 2026-10-31 (M5 Audio, Clipboard & Convenience Verification)
 - **Host Tests**: 13 passed, 0 failed (`LocalDesk.Host.Tests`, duration: 651 ms)
-  - `TestLanIpDiscovery`: Verified LAN IPv4 discovery (`<host-lan-ip>`).
+  - `TestLanIpDiscovery`: Verified LAN IPv4 discovery.
   - `TestDisplayEnumeration`: Verified DXGI display discovery (`\\.\DISPLAY1`, Primary: true).
   - `TestQualityProfileSwitching`: Verified dynamic switching between Smooth, Balanced, and Quality profiles.
   - `TestPairingCodeGenerationAndVerification`: Verified 8-character cryptographic random codes and 256-bit token issuance.
@@ -138,3 +138,18 @@ steps are in `docs/IPAD_DISPLAY.md`. M7 remains device-acceptance pending.
   libraries were present.
 - All 15 local README links and image/heading targets resolved. GitHub's Markdown
   API accepted the README. No new physical iPad or virtual driver tests were run.
+
+### Run 2026-12-06 — Windows v1.0.0 download
+
+- Host suite passed with 27 tests. Web suite passed with four tests. The web
+  production build succeeded.
+- Extracted the Windows release ZIP and installed all 23 managed dependency
+  assemblies using the packaged Windows PowerShell script. Every assembly
+  matched the build digest.
+- Started the extracted self-contained host on an isolated port with a
+  locally generated certificate. Verified the trusted HTTPS handshake,
+  v1.0.0 health response, bundled web app, and PWA manifest.
+- The packaged host passed the local API smoke checks for pairing, settings
+  access, revocation, and missing-driver recovery.
+- The package excludes local certificates, debug symbols, logs, and machine
+  data. No physical-iPad acceptance was performed.

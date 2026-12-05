@@ -1,15 +1,11 @@
 # iPad external display, fullscreen and touch
 
-## Start the updated build
+## Start LocalDesk
 
-The running host was left alone while M7 was tested. A separate build is in
-`release/LocalDesk-win-x64-ipad/`. When ready, exit the old host from its tray
-menu and launch `release/LocalDesk-win-x64-ipad/Start-LocalDesk.cmd`.
-The existing desktop shortcut still starts the original release until you run
-`scripts/publish-release.ps1` with its default output folder. That command stops
-running LocalDesk hosts, so finish your session first. Restarting may require
-pairing again because approved credentials are currently held in memory.
-
+Follow the [v1.0.0 download and setup guide](https://github.com/borno18/LocalDesk/blob/v1.0.0/docs/DOWNLOAD.md).
+Exit any older host from its tray menu before launching the new build.
+Restarting may require pairing again because device credentials are held in
+memory.
 ## Enable an external Windows display (one-time PC setup)
 
 1. Run `powershell -File scripts/setup-virtual-display.ps1` on the PC, or download

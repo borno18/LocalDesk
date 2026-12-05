@@ -8,7 +8,7 @@
 3. Launch `LocalDesk.Host.exe` (or run `scripts/publish-release.ps1` and launch `release/LocalDesk-win-x64/Start-LocalDesk.cmd`).
 4. LocalDesk will initialize:
    - System tray icon will appear in the Windows notification area.
-   - The console will output your LAN IP (e.g. `<host-lan-ip>`) and a fresh 8-character pairing code (`XXXX-XXXX`).
+   - The console will output your LAN IP and a fresh 8-character pairing code (`XXXX-XXXX`).
 
 ---
 
@@ -18,7 +18,7 @@
    ```
    https://<HOST-LAN-IP>:5443
    ```
-2. Accept the browser's local self-signed certificate notice (tap *Show Details* → *visit this website*).
+2. Use a certificate the iPad trusts. Follow the [HTTPS setup](DOWNLOAD.md#2-configure-https) to configure one.
 3. Enter the 8-character pairing code displayed in the host console or copied from the host system tray icon.
 4. Tap **Pair & Connect**.
 5. The desktop will stream at low latency with hardware NVENC acceleration.

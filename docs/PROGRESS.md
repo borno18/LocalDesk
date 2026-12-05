@@ -60,3 +60,8 @@ All acceptance criteria specified in the Master Prompt have been fulfilled.
 
 The repository README presents the product, source setup, architecture, browser
 fixture, and verification results. M7 remains pending physical-device acceptance.
+
+## v1.0.0 download
+
+The Windows x64 ZIP includes the self-contained host and web client. Follow the
+[download setup guide](DOWNLOAD.md) for dependencies and local HTTPS.

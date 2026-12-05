@@ -22,6 +22,12 @@ LocalDesk is a self-hosted remote desktop for iPad Safari. The Windows host serv
 
 *Interface preview from a desktop browser fixture using a mock host and test stream.*
 
+## Download
+
+[**Download LocalDesk v1.0.0 for Windows 11 x64**](https://github.com/borno18/LocalDesk/releases/download/v1.0.0/LocalDesk-v1.0.0-win-x64.zip) · [Release notes and checksum](https://github.com/borno18/LocalDesk/releases/tag/v1.0.0)
+
+Extract the ZIP and follow the [installation guide](docs/DOWNLOAD.md). The ZIP includes the Windows host, .NET runtime, and web app. First-time setup installs the remaining dependencies and configures local HTTPS.
+
 ## Quick start
 
 You need a **Windows 11 x64 PC**, the **.NET 10 SDK**, and **Node.js 22.12 or later** on the host. Use an iPad with Safari on the same trusted LAN. Install the FFmpeg 8 shared build for H.264 encoding. A compatible NVIDIA GPU enables NVENC acceleration, with FFmpeg software encoding as a fallback.

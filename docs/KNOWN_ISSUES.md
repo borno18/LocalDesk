@@ -3,8 +3,8 @@
 ## Open Issues
 
 ### DISPLAY-001: External-display device acceptance pending
-- **Status**: UNVERIFIED. The supported Virtual Display Driver is not installed
-  on the reference test machine.
+- **Status**: UNVERIFIED. The supported Virtual Display Driver still needs
+  physical-device acceptance.
 - **Required**: install/enable one supported virtual monitor on Windows, then
   perform docs/IPAD_DISPLAY.md's real iPad tests. Driver installer/UAC/signing
   behavior, capture compatibility, native gestures and mixed-DPI accuracy need
@@ -67,3 +67,9 @@ The README distinguishes the browser fixture and encoder benchmark from physical
 iPad acceptance. DISPLAY-001 and IPAD-001 remain open. Follow the
 [physical-device checklist](IPAD_DISPLAY.md#verification-status-and-exact-device-acceptance-test)
 to verify them.
+
+### v1.0.0 setup requirements
+
+The Windows download is an unsigned ZIP. First-time setup requires internet
+access for NuGet and WinGet dependencies and a certificate trusted by the iPad.
+The optional virtual display still needs physical-device acceptance.

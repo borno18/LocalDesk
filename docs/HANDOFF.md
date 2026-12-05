@@ -14,8 +14,8 @@ iPad, choose Extend to iPad + Native touch, then verify corners/dragging with
 negative monitor offsets and mixed DPI, gestures, keyboard/IME, Home Screen
 fullscreen, disconnect/revocation recovery, sleep/wake and a 30-minute session.
 Record versions, capture backend and measured FPS/latency. Mark M7 complete only
-after this physical-device evidence passes. Do not overwrite the third-party display driver or
-weaken Windows integrity protections. Existing shortcuts still use the old
+after this physical-device evidence passes. Leave existing display drivers and Windows
+integrity protections in place. Existing shortcuts still use the old
 release until the default publish command is run after ending that session.
 
 ## Historical M0–M6 handoff
@@ -68,3 +68,9 @@ dotnet run
 The README refresh is complete. Next, use the
 [physical-device checklist](IPAD_DISPLAY.md#verification-status-and-exact-device-acceptance-test)
 to run and record M7 acceptance on Windows and a physical iPad.
+
+## v1.0.0 handoff
+
+Next, follow the [iPad device acceptance checklist](IPAD_DISPLAY.md#verification-status-and-exact-device-acceptance-test)
+with the v1.0.0 Windows download. Record display driver, Windows, and iPadOS
+versions and measured stream behavior in the test report.
