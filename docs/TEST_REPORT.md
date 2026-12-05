@@ -128,3 +128,13 @@ Safari/Home Screen fullscreen, software keyboard/IME, Pencil behavior, sustained
 FPS/latency and 30-minute reliability. No feature has been declared working on
 those devices based only on unit tests or mock screenshots. Exact acceptance
 steps are in `docs/IPAD_DISPLAY.md`. M7 remains device-acceptance pending.
+
+### Run 2026-12-06 — GitHub README and packaging check
+
+- Host suite passed with 27 tests and zero failures.
+- Web suite passed with four tests and zero failures. The production build passed.
+- Release packaging succeeded in a separate output directory with
+  `-KeepRunningHost`. The host executable, bundled web app, and FFmpeg shared
+  libraries were present.
+- All 15 local README links and image/heading targets resolved. GitHub's Markdown
+  API accepted the README. No new physical iPad or virtual driver tests were run.

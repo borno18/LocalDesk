@@ -62,3 +62,9 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1
 cd host/LocalDesk.Host
 dotnet run
 ```
+
+## GitHub showcase handoff — 2026-12-06
+
+The README refresh is complete. Next, use the
+[physical-device checklist](IPAD_DISPLAY.md#verification-status-and-exact-device-acceptance-test)
+to run and record M7 acceptance on Windows and a physical iPad.

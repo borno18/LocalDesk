@@ -60,3 +60,10 @@
 
 ### WEBRTC-001: SIPSorcery API Incompatibilities
 - **Resolved**: Fixed `RTCIceCandidateInit`, static payload type IDs, and obsolete event hooks.
+
+### Documentation check — 2026-12-06
+
+The README distinguishes the browser fixture and encoder benchmark from physical
+iPad acceptance. DISPLAY-001 and IPAD-001 remain open. Follow the
+[physical-device checklist](IPAD_DISPLAY.md#verification-status-and-exact-device-acceptance-test)
+to verify them.

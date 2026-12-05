@@ -1,129 +1,109 @@
 # LocalDesk
 
-A high-performance, low-latency, LAN-only remote desktop application built to view and control a Windows 11 PC from an Apple iPad using Safari or an installed Progressive Web App (PWA).
+**View and control your Windows 11 desktop from an iPad over your local network.**
 
-LocalDesk delivers a fluid desktop experience with NVIDIA NVENC hardware acceleration, system audio streaming, full touch & trackpad control, modifier keys, bi-directional clipboard synchronization, and Windows system tray integration—with zero cloud servers, zero relays, and zero external subscriptions.
+LocalDesk is a self-hosted remote desktop for iPad Safari. The Windows host serves the web app, streams the selected display and system audio over WebRTC, and receives touch, trackpad, and keyboard input. The PC and iPad connect directly on the same network without a cloud account or relay.
 
----
+`Windows 11` · `iPadOS Safari / PWA` · `.NET 10` · `React 19` · `WebRTC`
 
-## ✨ Features
+[Quick start](#quick-start) · [Architecture](#architecture) · [Verification](#verification) · [Documentation](#documentation)
 
-- **High-Framerate Video Streaming**: DXGI Desktop Duplication + NVIDIA NVENC hardware H.264 encoding targeting 60 FPS (steady-state frame encode latency ~5.7 ms).
-- **Selectable Quality Presets**:
-  - ⚡ **Smooth**: 720p @ 60 FPS (4 Mbps)
-  - ⚖️ **Balanced**: 1080p @ 60 FPS (8 Mbps)
-  - ✨ **Quality**: 1440p @ 30 FPS (14 Mbps)
-- **Multi-Monitor Selection**: Dynamic display switching between connected physical monitors.
-- **System Audio Streaming**: Windows WASAPI loopback capture encoded to Opus 48 kHz stereo via Concentus and streamed synchronously with video.
-- **iPad Remote Control**:
-  - Direct Touch mode (tap = click, long-press = right-click, 2-finger scroll, touch-drag).
-  - Virtual Trackpad mode for precision desktop workflows.
-  - External mouse, trackpad, and physical keyboard support.
-  - On-screen modifier key toolbar (`Ctrl`, `Alt`, `Shift`, `Win`, `Esc`, `Tab`, `Ctrl+C/V/Z/A`).
-- **Bi-directional Clipboard Sync**: Instant text copy and paste between Windows host and iPad via WebRTC DataChannel.
-- **Windows System Tray App**: Running in notification area with click-to-copy pairing code, LAN URL, active session count, audio mute toggle, and exit.
-- **Cryptographic Security**:
-  - 8-character pairing code with 5-minute TTL and 5-attempt brute-force lockout.
-  - 256-bit CSPRNG device tokens with instant session revocation.
-  - Local HTTPS & WSS with DTLS-SRTP media encryption.
-  - LAN-only binding (no cloud telemetry, no public relays).
-- **Standalone PWA**: Fullscreen iPadOS Safari PWA installation with dark theme.
+## What you can do
 
----
+| Feature | Experience |
+| --- | --- |
+| **View your desktop** | Switch between Windows monitors and choose a quality preset from the iPad. |
+| **Control Windows** | Use touch as a mouse, switch to the on-screen trackpad, or connect a physical keyboard or pointer. The in-session toolbar provides modifier keys and shortcuts. |
+| **Hear and copy** | Stream Windows system audio and copy text between the PC and iPad in either direction. |
+| **Connect from Safari** | Pair with a short-lived code from the Windows host. Add LocalDesk to the Home Screen to launch it as a web app. |
+| **Try a second display** | The experimental extension mode uses a separately installed Windows virtual display driver. It adds native multitouch, a software keyboard, and immersive viewing controls. Physical-device acceptance is pending. |
 
-## 🏗️ Architecture
+![LocalDesk toolbar showing display, fullscreen, keyboard, quality, audio, and touch controls in a desktop browser test](docs/screenshots/ipad-controls-fixture.png)
 
-```
-         Windows 11 Host (.NET 10)                         iPad Client (React 19 PWA)
-┌─────────────────────────────────────────┐               ┌───────────────────────────┐
-│ • DXGI Desktop Duplication Capture     │               │ • Fullscreen Video Stream │
-│ • NVIDIA NVENC Hardware H.264 Encoder   │── RTP Video ─▶│ • Opus Audio Player       │
-│ • WASAPI Loopback Audio + Opus Encoder  │── RTP Audio ─▶│ • Touch / Trackpad Input  │
-│ • Win32 Input Injection (SendInput)     │◀─ DataChannel ─│ • Modifier Key Toolbar    │
-│ • Win32 Native Clipboard Service        │◀─ DataChannel ─│ • Clipboard Sync Actions  │
-│ • ASP.NET Core Kestrel (HTTPS & WSS)    │◀─ Signaling ──│ • Pairing & Reconnect UI  │
-│ • Windows System Tray (NotifyIcon)      │               │ • Installable PWA Shell   │
-└─────────────────────────────────────────┘               └───────────────────────────┘
-                    ▲                                                   │
-                    └──────────────── Home LAN Only ────────────────────┘
-```
+*Interface preview from a desktop browser fixture using a mock host and test stream.*
 
----
+## Quick start
 
-## 🚀 Quick Start
+You need a **Windows 11 x64 PC**, the **.NET 10 SDK**, and **Node.js 22.12 or later** on the host. Use an iPad with Safari on the same trusted LAN. Install the FFmpeg 8 shared build for H.264 encoding. A compatible NVIDIA GPU enables NVENC acceleration, with FFmpeg software encoding as a fallback.
 
-### Prerequisites
-- **Host**: Windows 11 PC with .NET 10 SDK and NVIDIA GPU (RTX series recommended for NVENC).
-- **Client**: iPad Air / Pro connected to the same home LAN.
+### 1. Build the Windows host and web app
 
-### 1. Configure Windows Firewall
-Run once in an elevated PowerShell session (Run as Administrator):
+From PowerShell 7:
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/setup-firewall.ps1
+git clone https://github.com/borno18/LocalDesk.git
+cd LocalDesk
+winget install --id BtbN.FFmpeg.GPL.Shared.8.0 --exact
+npm.cmd --prefix web ci
+.\scripts\publish-release.ps1 -KeepRunningHost
 ```
 
-### 2. Launch LocalDesk Host
-Run the host application:
+The package is written to `release/LocalDesk-win-x64/`. Set up an HTTPS certificate for the LAN host address and trust its issuing CA on the iPad. For a custom certificate, configure the Kestrel settings below in the PowerShell session that will start LocalDesk.
+
 ```powershell
-$env:Path = "C:\Program Files\dotnet;$env:Path"
-cd host/LocalDesk.Host
-dotnet run
+$env:ASPNETCORE_Kestrel__Certificates__Default__Path = 'C:\path\to\localdesk.pfx'
+$env:ASPNETCORE_Kestrel__Certificates__Default__Password = Read-Host 'Certificate password' -MaskInput
 ```
-*Alternatively, generate a standalone release package using `scripts/publish-release.ps1` and double-click `Start-LocalDesk.cmd`.*
 
-### 3. Connect from iPad Safari
-1. Open Safari on your iPad and navigate to `https://<YOUR-PC-LAN-IP>:5443` (displayed in the console and tray menu).
-2. Accept the local self-signed certificate warning.
-3. Enter the 8-character pairing code (`XXXX-XXXX`) and tap **Pair & Connect**.
-4. (Optional) Tap **Share → Add to Home Screen** in Safari to install as a standalone PWA.
+### 2. Start the host and pair
 
----
+1. From an administrator PowerShell session in the repository, run `.\scripts\setup-firewall.ps1` once to add the project's Windows Firewall rules for the default port.
+2. From your regular PowerShell session, run `.\release\LocalDesk-win-x64\Start-LocalDesk.cmd`. The host prints its HTTPS LAN address and pairing code.
+3. Open that address in iPad Safari, enter the code, and tap **Pair & Connect**.
+4. To launch LocalDesk from the Home Screen, use Safari’s **Share → Add to Home Screen**.
 
-## 🛠️ Development & Testing
+Use LocalDesk on a trusted LAN and leave router port forwarding disabled for the host. For extended display setup, follow the [virtual driver and iPad guide](docs/IPAD_DISPLAY.md).
 
-### Running Host Unit Tests
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph PC["Windows 11 host"]
+        Screen["DXGI desktop capture"] --> Video["H.264 · NVENC / FFmpeg"]
+        Sound["WASAPI loopback"] --> Audio["Opus"]
+        Input["Win32 mouse, keyboard, and touch"]
+        Server["Kestrel · HTTPS / WSS"]
+    end
+    subgraph Tablet["iPad Safari / Home Screen web app"]
+        Client["React + TypeScript"]
+    end
+    Video -->|WebRTC video| Client
+    Audio -->|WebRTC audio| Client
+    Client -->|WebRTC DataChannel| Input
+    Server <-->|Web app, pairing, and signaling| Client
+```
+
+The host uses ASP.NET Core and SIPSorcery. Pairing codes expire after five minutes, and the host can revoke active device sessions. HTTPS protects signaling, and WebRTC encrypts media and input in transit. See the [architecture](docs/ARCHITECTURE.md) and [security model](docs/SECURITY_REVIEW.md) for details.
+
+## Verification
+
+| Check | Result |
+| --- | --- |
+| Windows host tests | 27 passed |
+| Web client tests and production build | 4 passed, build succeeded |
+| Recorded NVENC benchmark | **5.71 ms** average per 1080p frame on an RTX 5070, measured at the encoder |
+| Real iPad and virtual display driver | **UNVERIFIED** for display extension, native touch, fullscreen, software keyboard/IME, and sustained performance |
+
+To reproduce the automated checks from the repository root after installing the web dependencies:
+
 ```powershell
-$env:Path = "C:\Program Files\dotnet;$env:Path"
 dotnet test host/LocalDesk.Host.Tests/LocalDesk.Host.Tests.csproj
-```
-*(All 15 integration tests passing: NVENC performance, Opus encoding, native clipboard, coordinate mapping, pairing security, token revocation)*
-
-### Building Frontend
-```powershell
-npm --prefix web run build
+npm.cmd --prefix web run test
+npm.cmd --prefix web run build
 ```
 
-### Packaging Release
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1
-```
+The [test report](docs/TEST_REPORT.md) documents the measurements and fixture coverage. The [physical-device checklist](docs/IPAD_DISPLAY.md#verification-status-and-exact-device-acceptance-test) covers driver setup, mixed DPI and touch, Safari behavior, and a 30-minute session.
 
----
+## Documentation
 
-## 📚 Documentation
+| Guide | Covers |
+| --- | --- |
+| [Operations](docs/OPERATIONS.md) | Host launch, firewall setup, and troubleshooting |
+| [iPad display and touch](docs/IPAD_DISPLAY.md) | Virtual driver, Home Screen setup, and device acceptance |
+| [Architecture decisions](docs/DECISIONS.md) | Design choices behind capture, input, and session handling |
+| [Project status](docs/PROGRESS.md) | Completed milestones and remaining device checks |
+| [Known issues](docs/KNOWN_ISSUES.md) | Compatibility and reliability limits |
 
-- [AGENTS.md](AGENTS.md) — Agent coordination standards & milestone tracker
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System architecture breakdown
-- [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) — Threat model & security analysis
-- [docs/OPERATIONS.md](docs/OPERATIONS.md) — Operations, autostart & troubleshooting guide
-- [docs/DECISIONS.md](docs/DECISIONS.md) — Architectural decision records (ADRs 001–007)
-- [docs/PROGRESS.md](docs/PROGRESS.md) — Milestone completion log
-- [docs/TEST_REPORT.md](docs/TEST_REPORT.md) — Verified test results & benchmarks
-- [docs/HANDOFF.md](docs/HANDOFF.md) — Continuation record
+## License
 
----
-
-## 📄 License
-
-Private — All rights reserved.
-
-
-### iPad external display, native touch and fullscreen (M7)
-
-Implementation and a separate `release/LocalDesk-win-x64-ipad/` package are ready.
-Install/enable the supported Windows Virtual Display Driver, start the new build
-after exiting the old host, then select **Extend to iPad** and **Native touch**.
-For an app-like fullscreen window, use Safari **Share > Add to Home Screen** and
-open LocalDesk from that icon. **Fullscreen**, **Hide controls** and **Keyboard**
-are available in-session. Physical iPad/driver acceptance remains **UNVERIFIED**.
-See [setup, limitations and exact acceptance steps](docs/IPAD_DISPLAY.md).
+All rights reserved.

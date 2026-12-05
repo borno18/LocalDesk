@@ -55,3 +55,8 @@ Acceptance steps and runtime requirements: [IPAD_DISPLAY.md](IPAD_DISPLAY.md).
 
 LocalDesk core development is complete across all milestones (M0–M6).
 All acceptance criteria specified in the Master Prompt have been fulfilled.
+
+## GitHub showcase — 2026-12-06
+
+The repository README presents the product, source setup, architecture, browser
+fixture, and verification results. M7 remains pending physical-device acceptance.
