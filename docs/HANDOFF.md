@@ -65,7 +65,8 @@ dotnet run
 
 ## GitHub showcase handoff — 2026-12-06
 
-The README refresh is complete. Next, use the
+The README includes pairing, extended desktop, and immersive view screenshots
+captured in Chrome with a simulated host. Next, use the
 [physical-device checklist](IPAD_DISPLAY.md#verification-status-and-exact-device-acceptance-test)
 to run and record M7 acceptance on Windows and a physical iPad.
 

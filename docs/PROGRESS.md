@@ -61,6 +61,9 @@ All acceptance criteria specified in the Master Prompt have been fulfilled.
 The repository README presents the product, source setup, architecture, browser
 fixture, and verification results. M7 remains pending physical-device acceptance.
 
+The README gallery now shows pairing, the extended desktop controls, and immersive
+viewing using a tablet-sized Chrome viewport and a sample WebRTC stream.
+
 ## v1.0.0 download
 
 The Windows x64 ZIP includes the self-contained host and web client. Follow the

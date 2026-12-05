@@ -153,3 +153,15 @@ steps are in `docs/IPAD_DISPLAY.md`. M7 remains device-acceptance pending.
   access, revocation, and missing-driver recovery.
 - The package excludes local certificates, debug symbols, logs, and machine
   data. No physical-iPad acceptance was performed.
+
+### Run 2026-12-06 — README screenshot gallery
+
+- Host suite passed with 27 tests. Web suite passed with four tests and the
+  production build succeeded. The host build still reports the existing
+  System.Drawing.Common and deprecated audio API warnings.
+- Captured the production web client in Chrome at a 1180×820 CSS viewport.
+  The pairing form accepted an example code, a local WebRTC peer delivered the
+  1728×1200 sample stream, the simulated host accepted Extend to iPad, and
+  Hide controls replaced the toolbar with a Controls button.
+- Visually checked all three PNGs and verified their README image paths.
+  Physical iPad and virtual display testing remains UNVERIFIED.

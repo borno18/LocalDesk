@@ -6,7 +6,7 @@ LocalDesk is a self-hosted remote desktop for iPad Safari. The Windows host serv
 
 `Windows 11` · `iPadOS Safari / PWA` · `.NET 10` · `React 19` · `WebRTC`
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [Verification](#verification) · [Documentation](#documentation)
+[Screenshots](#screenshots) · [Quick start](#quick-start) · [Architecture](#architecture) · [Verification](#verification) · [Documentation](#documentation)
 
 ## What you can do
 
@@ -18,9 +18,15 @@ LocalDesk is a self-hosted remote desktop for iPad Safari. The Windows host serv
 | **Connect from Safari** | Pair with a short-lived code from the Windows host. Add LocalDesk to the Home Screen to launch it as a web app. |
 | **Try a second display** | The experimental extension mode uses a separately installed Windows virtual display driver. It adds native multitouch, a software keyboard, and immersive viewing controls. Physical-device acceptance is pending. |
 
-![LocalDesk toolbar showing display, fullscreen, keyboard, quality, audio, and touch controls in a desktop browser test](docs/screenshots/ipad-controls-fixture.png)
+## Screenshots
 
-*Interface preview from a desktop browser fixture using a mock host and test stream.*
+These previews show the LocalDesk web client in a tablet-sized Chrome viewport. The pairing code is an example. Connected views use a simulated host and a sample WebRTC stream.
+
+![LocalDesk connected with Extend to iPad and Native touch selected, showing a sample workspace and the keyboard shortcut bar](docs/screenshots/extended-desktop.png)
+
+| Pair with Windows | Hide session controls |
+| --- | --- |
+| ![LocalDesk pairing dialog with an example code, device name field, and Pair & Connect button](docs/screenshots/pair-with-windows.png) | ![Sample workspace in immersive mode with only the Controls button visible](docs/screenshots/immersive-desktop.png) |
 
 ## Download
 
