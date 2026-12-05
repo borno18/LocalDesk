@@ -18,7 +18,7 @@ public class ExtendedDisplayTests
     [InlineData("Virtual Display Driver", true)]
     [InlineData("IddSampleDriver Device", true)]
     [InlineData("NVIDIA GeForce RTX 5070", false)]
-    [InlineData("Third-party virtual display", false)]
+    [InlineData("Third-party display adapter", false)]
     public void OnlyRecognizesSupportedVirtualDrivers(string description, bool expected) =>
         Assert.Equal(expected, DisplayManager.IsVirtualDescription(description));
 
